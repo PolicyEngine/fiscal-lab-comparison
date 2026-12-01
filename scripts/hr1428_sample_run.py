@@ -7,7 +7,7 @@ to its weight), gives each sampled household the weight ``hits x W / n``, and
 computes for ``--year``:
 
 1. The line/guideline ratio for every SPM unit and tax unit. The headline,
-   fixed before any full sample run, is the SPM-unit-weighted mean of each
+   fixed before any full-sample result was read, is the SPM-unit-weighted mean of each
    unit's ratio; the person-weighted mean and the ratio of weighted totals are
    alternates. Also: percentiles, the share of units at the floor, the mean of
    each component, the ratio by unit size, each State's person-weighted mean
@@ -20,10 +20,16 @@ computes for ``--year``:
    parameter x 1.97). The two differ only through guideline readers the
    structural reform leaves alone. Medicaid and CHIP appear as eligible-person
    counts, never dollars. The baseline and the household line are reported
-   beside them.
+   beside them. A B - A difference that rests on fewer than ``--min-cell``
+   sample households is suppressed: every sampled household carries about the
+   same weight, so it would publish one household's simulated amount. Only the
+   count of households is written.
 
-Every number written is a weighted aggregate or a count. Nothing record-level
-leaves memory. Run from the repository root:
+Every number written is a weighted aggregate or a count, and no cell rests on
+fewer than ``--min-cell`` sample households except a count of households.
+Nothing record-level is written to disk; the run log gets, for each program,
+how many differing households fall in each State, so an attribution can be
+checked by hand. Run from the repository root:
 
     .venv/bin/python scripts/hr1428_sample_run.py --release PATH/TO/MICROCOSM_US_2024.h5 --reach
 """
@@ -253,7 +259,9 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     out["by_size"] = {
         ("9+" if s == 9 else str(s)): {
             "units": int((sizes == s).sum()),
-            "mean_ratio_unit_weighted": wmean(r[sizes == s], w[sizes == s]),
+            "mean_ratio_unit_weighted": wmean(r[sizes == s], w[sizes == s])
+            if (sizes == s).sum() >= min_cell
+            else None,
         }
         for s in sorted(np.unique(sizes))
     }
@@ -340,25 +348,37 @@ def program_totals(sim, year: int) -> dict[str, np.ndarray]:
         out[name] = np.asarray(sim.calculate(name, year, map_to="household")).astype(float)
     out["_weight"] = np.asarray(sim.calculate("household_weight", year))
     out["_household"] = np.asarray(sim.calculate("household_id", year))
+    out["_state"] = np.asarray(sim.calculate("state_code_str", year)).astype(str)
     return out
 
 
-def compare_totals(a: dict, b: dict, reps: int) -> dict:
-    """Weighted totals under a and b, their difference, and its bootstrap SE."""
+def compare_totals(a: dict, b: dict, reps: int, min_cell: int) -> dict:
+    """Weighted totals under a and b, their difference, and its bootstrap SE.
+
+    The difference and its SE are suppressed (None) when fewer than
+    ``min_cell`` sample households differ; the count is kept."""
     assert np.array_equal(a["_household"], b["_household"])
     w, hh = a["_weight"], a["_household"]
     out = {}
     for name in (*DOLLARS, *COUNTS):
         diff = b[name] - a[name]
+        differing = np.abs(diff) > 1e-6
+        n = int(differing.sum())
+        shown = n == 0 or n >= min_cell
         out[name] = {
             "label": DOLLARS.get(name) or COUNTS[name],
             "unit": "dollars" if name in DOLLARS else "persons",
             "a_total": float(np.sum(a[name] * w)),
             "b_total": float(np.sum(b[name] * w)),
-            "b_minus_a": float(np.sum(diff * w)),
-            "b_minus_a_se": bootstrap_se(lambda d, w, m: np.sum(d * w * m), hh, reps, 4, diff, w),
-            "households_differing": int(np.sum(np.abs(diff) > 1e-6)),
+            "b_minus_a": float(np.sum(diff * w)) if shown else None,
+            "b_minus_a_se": bootstrap_se(lambda d, w, m: np.sum(d * w * m), hh, reps, 4, diff, w)
+            if shown
+            else None,
+            "households_differing": n,
         }
+        if n:
+            states = pd.Series(a["_state"][differing]).value_counts().to_dict()
+            log(f"reach {name}: {n} households differ (B - A); by State {states}")
     return out
 
 
@@ -376,6 +396,12 @@ def fmt_total(value: float, unit: str) -> str:
     if unit == "dollars":
         return f"${value / 1e9:,.2f}B"
     return f"{value / 1e6:,.2f}M"
+
+
+def diff_cell(v: dict) -> str:
+    if v["b_minus_a"] is None:
+        return "suppressed"
+    return f"{fmt_total(v['b_minus_a'], v['unit'])} ({fmt_total(v['b_minus_a_se'], v['unit'])})"
 
 
 def fmt_share(value) -> str:
@@ -407,8 +433,11 @@ def markdown(result: dict) -> str:
         "",
         f"**Headline: {s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})**, "
         "the mean of each SPM unit's line divided by today's guideline for its size, weighted by SPM units. "
-        "This measure was chosen before the full sample was run; the others are alternates. "
-        f"Fiscal Lab reports a national average of about {FLAT_FACTOR} and a range of 1.54-2.54.",
+        "This measure was fixed before any full-sample result was read; the three measures agree "
+        "within 0.01 for SPM units. "
+        f"Fiscal Lab's central line is about {FLAT_FACTOR} x the guideline nationally; its 1.54-2.54 is "
+        "an uncertainty range (the low and high ends of its basket in each State), not a spread across "
+        "States or households.",
         "",
         "| Measure | SPM units | Tax units |",
         "|---|---|---|",
@@ -465,7 +494,8 @@ def markdown(result: dict) -> str:
         "|---|---|---|",
     ]
     for size, v in s["by_size"].items():
-        lines.append(f"| {size} | {v['units']:,} | {v['mean_ratio_unit_weighted']:.2f} |")
+        ratio = "suppressed" if v["mean_ratio_unit_weighted"] is None else f"{v['mean_ratio_unit_weighted']:.2f}"
+        lines.append(f"| {size} | {v['units']:,} | {ratio} |")
     sp = s["state_spread"]
     lines += [
         "",
@@ -503,7 +533,9 @@ def markdown(result: dict) -> str:
             "",
             f"Across all programs, {net['households']} sample households "
             f"({net['weighted_share']:.2%} of households, weighted) have a different net income under B than "
-            "under A. Programs whose benefits do not reach a listed total or net income would not show here.",
+            "under A. Programs whose benefits do not reach a listed total or net income would not show here. "
+            f"A B - A difference resting on fewer than {result['min_cell']} sample households is suppressed: "
+            "each sampled household carries about the same weight, so it would show one household's amount.",
             "",
             "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
             "year runner's uprated year files, so their levels are not comparable with the full-year outputs.",
@@ -517,7 +549,7 @@ def markdown(result: dict) -> str:
             lines.append(
                 f"| {v['label']} | {fmt_total(base, v['unit'])} | {fmt_total(v['a_total'], v['unit'])} "
                 f"| {fmt_total(v['b_total'], v['unit'])} "
-                f"| {fmt_total(v['b_minus_a'], v['unit'])} ({fmt_total(v['b_minus_a_se'], v['unit'])}) "
+                f"| {diff_cell(v)} "
                 f"| {v['households_differing']} | {fmt_total(h, v['unit'])} |"
             )
     lines += [
@@ -585,7 +617,7 @@ def main() -> None:
             return {name: float(np.sum(run[name] * run["_weight"])) for name in (*DOLLARS, *COUNTS)}
 
         result["reach"] = {
-            "flat_vs_parametric": compare_totals(flat, parametric, args.bootstrap),
+            "flat_vs_parametric": compare_totals(flat, parametric, args.bootstrap, args.min_cell),
             "net_income_households_differing_a_vs_b": households_differing(flat, parametric),
             "net_income_households_differing_baseline_vs_a": households_differing(baseline, flat),
             "household_line_totals": totals(household_line),

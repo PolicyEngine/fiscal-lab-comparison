@@ -3,3 +3,5 @@ __pycache__/
 data/
 *.h5
 .DS_Store
+# Derived public-data aggregates for the H.R. 1428 line (docs/hr1428_sources).
+!fiscal_lab_comparison/hr1428_line/data/

@@ -21,7 +21,7 @@ Usage:
     python -I ndcp_child_care.py --xlsx NDCP2022.xlsx \
         --out-county ndcp_child_care_by_county.csv \
         --out-state ndcp_child_care_by_state.csv \
-        [--microcosm-h5 populace_us_2024.h5]
+        [--microcosm-h5 MICROCOSM_US_2024.h5]
 
 The script stops if the xlsx sha256 differs from the logged download. The
 optional ``--microcosm-h5`` reads only the ``county_fips`` column of the

@@ -52,7 +52,7 @@ Variable names and formulas come from the "Variables" sheet of the dictionary. U
 | Year for CPI | FMLI `QINTRVYR` "Interview year" | 2021-2025 |
 | Food, fmli211-fmli241 | FMLI `FOODCQ` + `FOODPQ` "Total food this/last quarter" = `FDHOMECQ` + `FDAWAYCQ` | published by BLS |
 | Food, fmli242-fmli254 | FMLI `FDAWAYCQ` + `FDAWAYPQ` + `GROCERCQ` + `GROCERPQ` - 0.20 x MTBI UCC 790210 | `FOODCQ` absent from these files; see below |
-| Clothing | FMLI `APPARCQ` + `APPARPQ` "Apparel and services this/last quarter" | 2022Q2-: `ADLTAPCQ` + `CHLDAPCQ` + `GIFTAPCQ` (UCC 720110, 720210, 720310); to 2022Q1: `MENBOYCQ` + `WOMGRLCQ` + `CHLDRNCQ` + `FOOTWRCQ` + `OTHAPLCQ` |
+| Clothing | FMLI `APPARCQ` + `APPARPQ` "Apparel and services this/last quarter" | fmli212 (2021Q2) on: `ADLTAPCQ` + `CHLDAPCQ` + `GIFTAPCQ` (UCC 720110, 720210, 720310); fmli211 only: `MENBOYCQ` + `WOMGRLCQ` + `CHLDRNCQ` + `FOOTWRCQ` + `OTHAPLCQ` |
 | Telephone | FMLI `TELEPHCQ` + `TELEPHPQ` "Telephone services this/last quarter" | SUM(270102, 270104, 270106): 270102 "Cellular phone service", 270104 "Phone cards", 270106 "Residential telephone including VOIP" |
 | Internet | MTBI `COST` summed by `NEWID` for UCC 690114 "Computer information services (internet)" and UCC 690116 "Internet services away from home" | all MTBI rows of the interview (its 3-month reference period) |
 
@@ -71,7 +71,7 @@ Internet therefore has its own UCC, and adding it to `TELEPHCQ` + `TELEPHPQ` doe
 - fmli211-fmli231: food at home is 790240 "Food and non alcoholic beverages" + 190904 "Food prepared by consumer unit on out of town trips". 790240 comes from `JMKGRCQV` "Quarterly expenditure for food and nonalcoholic beverages purchased at grocery store" plus `JOTHSTQV`. Food away is 790410, 190901, 190902, 190903, 790430 and 800700 ("Meals as pay").
 - From 2023Q2 (fmli232), the Interview asks only for all grocery store purchases (790210, from `JGREXPQV`, "including nonfood"). Dining out becomes 790400 "Dining out at restaurants, etc. including alcohol" (`JFDBAWQV`). School meals become 190905 "School meals and board".
   - For 2023Q2-2024Q1, the dictionary says BLS "allocated 80 percent of expenses from UCC 790210, 'all grocery purchases, including nonfood,' to UCC 790240", citing https://www.bls.gov/cex/pumd/errata/errata-2023.htm. `FOODCQ` in fmli232-fmli241 includes that allocation; the MTBI ratio 790240/790210 is exactly 0.80 there.
-- From fmli242 (2024Q2), FMLI drops `FOODCQ`/`FOODPQ` and `FDHOMECQ`. It adds `GROCERCQ`/`GROCERPQ` = SUM(190904, 790210), with the comment "Updated summary variable taking the place of FDHOME, but including all grocery store purchases". MTBI no longer carries 790240.
+- From fmli242 (2024Q2), FMLI drops `FOODCQ`/`FOODPQ` and sets `FDHOMECQ` to 0 for every record. It adds `GROCERCQ`/`GROCERPQ` = SUM(190904, 790210), with the comment "Updated summary variable taking the place of FDHOME, but including all grocery store purchases". MTBI no longer carries 790240.
   - We extend BLS's own 80 percent rule: food = `FDAWAY` + 190904 + 0.80 x 790210. This extension is our inference; BLS states the rule only for 2023Q2-2024Q1.
 - Checks: `FDAWAYCQ`+`PQ`, `FDHOMECQ`+`PQ` (through fmli241), `GROCERCQ`+`PQ` (from fmli242) and `TELEPHCQ`+`PQ` each equal the MTBI sum of their UCCs, within $1, for 100 percent of records in every quarter used.
 - Before 2023Q2, the weighted ratio of reported food to all grocery purchases was 0.8648, above BLS's 0.80. Using 0.8648 from 2023Q2 on raises results by about 2 percent (S4).
@@ -148,7 +148,13 @@ The published tables also integrate Diary and Interview data, taking food at hom
 ## Caveats
 
 - Food changes definition twice inside the window (2023Q2 and 2024Q2). From 2023Q2, dining out includes alcohol; grocery food after 2024Q1 rests on our extension of BLS's 80 percent rule.
-- Clothing changes definition at 2022Q2 (adult, child and gift clothing replace the older apparel groups). The weighted quarterly mean shows no visible jump (2022Q1 $432; 2022Q2 $352; 2022Q3 $383).
+- Clothing changes definition at 2021Q2, from fmli212 (the BLS stub marks the new UCCs "Q20212"; the dictionary labels the break 2022Q2, which an independent check found wrong). Adult, child and gift clothing (UCCs 720110, 720210, 720310) replace the older groups: the new definition drops "other apparel products and services" (watches, jewelry, sewing material, shoe repair, laundry and dry cleaning, alteration, rental, storage) and adds gift clothing. Only fmli211 uses the old definition. The independent check sizes each effect at under 1.5 percent: dropping fmli211 raises values 0.5-1.2 percent, adding the dropped group back raises them 0.6-1.2 percent, and dropping gift clothing lowers them 0.4-1.4 percent.
+- Counting clothing bought as gifts (UCC 720310) as the consumer unit's own clothing spending is an assumption.
+- Food away from home jumps at 2023Q2, when the survey adds a new dining-out question: the weighted mean rises from $914 (fmli231) to $1,203 (fmli232), 30-41 percent year on year, and alcohol was only $46-53 a quarter before. Food at home falls at the same time ($1,890 to $1,752) as the grocery share drops to 0.80. Eleven of the 20 quarters use the new design. No sensitivity for food away was run.
+- Each interview is ranked on its own quarter's spending x 4. Ranking each consumer unit on the average of its interviews instead gives values 0.8-3.8 percent higher (independent check); the bill does not say which.
+- Size 8 means 8 or more: 176 of its 446 records have 9 or more members. A cell of exactly 8 gives $19,722, $11 below size 7, so the series would not rise at every size.
+- Consumer units, not households: about 2.3 percent of records are consumer units that share a household with another (`HHID` non-missing). The bill says household.
+- National only. Clause (iii)(I) asks for State-level data where available; FMLI carries `STATE` for 92 percent of records, but this table does not use it.
 - The CPI factor uses the interview year, but the reference period is the three months before the interview, so January-March interviews partly report the prior year's spending.
 - The CPI series in `policyengine_us` is seasonally adjusted; the 2025 average uses 11 months.
 - Weights are pooled raw, so 2025Q4 (December only) and the 2025 year (10 interview months) carry less weight than full periods.

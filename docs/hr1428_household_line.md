@@ -9,7 +9,7 @@ Results from the 2031 Microcosm sample are in [`hr1428_sample_2031.md`](hr1428_s
 ```bash
 uv sync --all-groups
 uv run pytest tests/test_hr1428_line.py                    # hand-built households, about 3 minutes
-uv run python scripts/hr1428_sample_run.py --release PATH/populace_us_2024.h5 --reach
+uv run python scripts/hr1428_sample_run.py --release PATH/TO/MICROCOSM_US_2024.h5 --reach
 ```
 
 ```python
@@ -137,6 +137,6 @@ The table-building scripts are in `scripts/hr1428_tables/`; each checks the sha2
 Not run yet. What it would take:
 
 - **A runner that takes a structural reform.** The year runner builds simulations through the `policyengine` wrapper, which accepts parameter dictionaries only (`build_reform_dict` in `policyengine/tax_benefit_models/us/model.py`). The household line is a `Reform` class, so a full run needs a runner on `policyengine_us.Microsimulation`, as `scripts/hr1428_sample_run.py` does, carrying over the year runner's year-uprated Microcosm files, its totals, and its injection of the baseline Medicaid denominator into the reform's baseline branch.
-- **Machine time.** The full 2031 baseline took 2,736 s at a 23.5 GB peak. One reform run per year is about 45-60 minutes and 25 GB, so 2030-2036 is roughly 6-7 hours run one at a time, each in a slot from Fleet ops; the existing baselines and denominators can be reused if the year files match by sha256.
+- **Machine time.** The full 2031 baseline took 2,736 s at a 23.5 GB peak. One reform run per year is about 45-60 minutes and 25 GB, so 2030-2036 is roughly 6-7 hours run one at a time, each scheduled around the machine's other large jobs; the existing baselines and denominators can be reused if the year files match by sha256.
 - **The line alone is cheap.** `spm_unit_fpg` and its inputs on the full file take minutes, not hours, so the national ratio and State spread can be firmed up from all 57,240 households before any program run.
 - **Sensitivities multiply it.** Each alternative (a higher other-goods factor, the Part B premium, another bedroom rule, a reference-unit reading of the CE clause) is another seven reform runs.

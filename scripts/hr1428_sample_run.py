@@ -6,23 +6,26 @@ State, county and household id, so every State is represented in proportion
 to its weight), gives each sampled household the weight ``hits x W / n``, and
 computes for ``--year``:
 
-1. The line/guideline ratio for every SPM unit and tax unit: weighted national
-   mean (by unit, by person, and as a ratio of totals), percentiles, the share
-   of units at the floor, the mean of each component, the ratio by unit size,
-   and each State's person-weighted mean (States with fewer than
-   ``--min-cell`` sample households are pooled, not shown).
+1. The line/guideline ratio for every SPM unit and tax unit. The headline,
+   fixed before any full sample run, is the SPM-unit-weighted mean of each
+   unit's ratio; the person-weighted mean and the ratio of weighted totals are
+   alternates. Also: percentiles, the share of units at the floor, the mean of
+   each component, the ratio by unit size, each State's person-weighted mean
+   with a bootstrap standard error (States with fewer than ``--min-cell``
+   sample households are pooled, not shown), and how often each lookup falls
+   back to a coarser geography or to zero.
 2. With ``--reach``: program totals under the structural reform in its
    diagnostic flat mode (every overridden line = 1.97 x today's guideline)
    against the repository's parametric ``hr1428_poverty_line`` (the guideline
    parameter x 1.97). The two differ only through guideline readers the
    structural reform leaves alone. Medicaid and CHIP appear as eligible-person
-   counts, never dollars. The same totals under the household line are
-   reported beside them, with the baseline for scale.
+   counts, never dollars. The baseline and the household line are reported
+   beside them.
 
-Every number written is a weighted aggregate. Nothing record-level leaves
-memory. Run from the repository root:
+Every number written is a weighted aggregate or a count. Nothing record-level
+leaves memory. Run from the repository root:
 
-    .venv/bin/python scripts/hr1428_sample_run.py --release PATH/populace_us_2024.h5 --reach
+    .venv/bin/python scripts/hr1428_sample_run.py --release PATH/TO/MICROCOSM_US_2024.h5 --reach
 """
 
 from __future__ import annotations
@@ -44,14 +47,9 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from fiscal_lab_comparison.hr1428_line import hr1428_household_line_reform  # noqa: E402
+from fiscal_lab_comparison.hr1428_line import get_tables, hr1428_household_line_reform  # noqa: E402
 from fiscal_lab_comparison.hr1428_line import reform as hr  # noqa: E402
 
-DEFAULT_RELEASE = (
-    ROOT
-    / "data/microcosm/releases/microcosm-us-2024-national"
-    / "populace-us-2024-spm-20260915/populace_us_2024.h5"
-)
 ENTITIES = ("person", "household", "tax_unit", "spm_unit", "family", "marital_unit")
 LINKS = {
     "tax_unit": "person_tax_unit_id",
@@ -78,6 +76,9 @@ COUNTS = {
     "is_medicaid_eligible": "Medicaid-eligible persons",
     "is_chip_eligible": "CHIP-eligible persons",
 }
+# Compared between runs as a count of households that differ, never summed:
+# it may carry Medicaid.
+NET_INCOME = "household_net_income"
 FLAT_FACTOR = 1.97
 
 
@@ -136,8 +137,10 @@ def sample_dataset(release: Path, n: int, seed: int):
     household, info = pps_sample(tables["household"], n, seed)
     ids = set(household["household_id"])
     person = tables["person"][tables["person"]["person_household_id"].isin(ids)]
-    subset = {"person": person, "household": tables["household"].set_index("household_id")
-              .loc[household["household_id"]].reset_index()}
+    subset = {
+        "person": person,
+        "household": tables["household"].set_index("household_id").loc[household["household_id"]].reset_index(),
+    }
     subset["household"]["household_weight"] = household["household_weight"].to_numpy()
     for entity, link in LINKS.items():
         table = tables[entity]
@@ -177,16 +180,23 @@ def wquantiles(x, w, qs) -> list[float]:
 
 
 def bootstrap_se(stat, cluster: np.ndarray, reps: int, seed: int, *arrays) -> float:
-    """Standard error of ``stat(*arrays)`` resampling households with
-    replacement (an approximation for a systematic sample)."""
+    """Standard error of ``stat(*arrays, multiplicity)`` resampling households
+    with replacement (an approximation for a systematic sample)."""
     rng = np.random.default_rng(seed)
     clusters, inverse = np.unique(cluster, return_inverse=True)
     values = []
     for _ in range(reps):
         draws = np.bincount(rng.integers(0, len(clusters), len(clusters)), minlength=len(clusters))
-        mult = draws[inverse]
-        values.append(stat(*arrays, mult))
+        values.append(stat(*arrays, draws[inverse]))
     return float(np.std(values, ddof=1))
+
+
+def _weighted_mean_stat(r, w, m):
+    return np.sum(r * w * m) / np.sum(w * m)
+
+
+def _ratio_of_totals_stat(line, guide, w, m):
+    return np.sum(line * w * m) / np.sum(guide * w * m)
 
 
 # ---------------------------------------------------------------------------
@@ -224,22 +234,15 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     pw = w * frame["size"].to_numpy()
     r = frame["ratio"].to_numpy()
     hh = frame["household"].to_numpy()
-
-    def unit_mean(r, w, m):
-        return np.sum(r * w * m) / np.sum(w * m)
-
-    def ratio_of_totals(line, guide, w, m):
-        return np.sum(line * w * m) / np.sum(guide * w * m)
-
     out = {
         "units": int(len(frame)),
         "mean_ratio_unit_weighted": wmean(r, w),
-        "mean_ratio_unit_weighted_se": bootstrap_se(unit_mean, hh, reps, 1, r, w),
+        "mean_ratio_unit_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 1, r, w),
         "mean_ratio_person_weighted": wmean(r, pw),
-        "mean_ratio_person_weighted_se": bootstrap_se(unit_mean, hh, reps, 2, r, pw),
+        "mean_ratio_person_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 2, r, pw),
         "ratio_of_totals": float(np.sum(frame["line"] * w) / np.sum(frame["guideline"] * w)),
         "ratio_of_totals_se": bootstrap_se(
-            ratio_of_totals, hh, reps, 3, frame["line"].to_numpy(), frame["guideline"].to_numpy(), w
+            _ratio_of_totals_stat, hh, reps, 3, frame["line"].to_numpy(), frame["guideline"].to_numpy(), w
         ),
         "percentiles_unit_weighted": dict(
             zip(["p10", "p25", "p50", "p75", "p90"], wquantiles(r, w, [0.1, 0.25, 0.5, 0.75, 0.9]))
@@ -255,19 +258,21 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         for s in sorted(np.unique(sizes))
     }
     if unit == "spm_unit":
-        out["components_mean_dollars_unit_weighted"] = {
-            c: wmean(frame[c], w) for c in hr.COMPONENTS
-        }
+        out["components_mean_dollars_unit_weighted"] = {c: wmean(frame[c], w) for c in hr.COMPONENTS}
         out["guideline_mean_dollars_unit_weighted"] = wmean(frame["guideline"], w)
         out["line_mean_dollars_unit_weighted"] = wmean(frame["line"], w)
+        out["share_housing_zero_unit_weighted"] = wmean(frame["housing"].to_numpy() <= 0, w)
     states = {}
-    for state, g in frame.groupby("state"):
+    for i, (state, g) in enumerate(frame.groupby("state")):
         n_households = int(g["household"].nunique())
+        gpw = (g["weight"] * g["size"]).to_numpy()
+        shown = n_households >= min_cell
         states[state] = {
             "sample_households": n_households,
-            "person_weight_share": float(np.sum(g["weight"] * g["size"]) / pw.sum()),
-            "mean_ratio_person_weighted": wmean(g["ratio"], g["weight"] * g["size"])
-            if n_households >= min_cell
+            "person_weight_share": float(gpw.sum() / pw.sum()),
+            "mean_ratio_person_weighted": wmean(g["ratio"], gpw) if shown else None,
+            "se": bootstrap_se(_weighted_mean_stat, g["household"].to_numpy(), reps, 100 + i, g["ratio"].to_numpy(), gpw)
+            if shown
             else None,
         }
     shown = {s: v for s, v in states.items() if v["mean_ratio_person_weighted"] is not None}
@@ -282,14 +287,46 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         "pooled_mean_ratio_person_weighted": wmean(pooled["ratio"], pooled["weight"] * pooled["size"])
         if len(pooled)
         else None,
+        "p10_across_states_person_weighted": wquantiles(means, shares, [0.1])[0],
+        "p90_across_states_person_weighted": wquantiles(means, shares, [0.9])[0],
         "min": float(means.min()),
         "min_state": min(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
         "max": float(means.max()),
         "max_state": max(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
-        "p10_across_states_person_weighted": wquantiles(means, shares, [0.1])[0],
-        "p90_across_states_person_weighted": wquantiles(means, shares, [0.9])[0],
     }
     return out
+
+
+def lookup_diagnostics(sim, year: int) -> dict:
+    """Person-weighted shares of members whose price comes from a coarser
+    geography than their county, or is zero."""
+    from policyengine_core.periods import period as make_period
+
+    per = make_period(str(year))
+    t = get_tables()
+    person = sim.populations["person"]
+    w = np.asarray(sim.calculate("person_weight", year))
+    county = pd.Index(np.asarray(person.household("county_fips", per)).astype(str)).str.zfill(5)
+    state = np.asarray(person.household("state_code_str", per)).astype(str)
+
+    def share(mask, among):
+        return float(np.sum(w * (mask & among)) / np.sum(w * among)) if np.any(among) else None
+
+    child = np.asarray(sim.calculate("hr1428_child_care_member", year)).astype(bool)
+    cc_county = county.isin(t.child_care_county.index)
+    cc_state = np.isin(state, t.child_care_state.index)
+    medicare = np.asarray(sim.calculate("hr1428_medicare_member", year)).astype(bool)
+    ma_county = county.isin(t.ma_pd_county.index)
+    ma_state = np.isin(state, t.ma_pd_state.index)
+    non_esi = np.asarray(sim.calculate("hr1428_non_esi_member", year)).astype(bool)
+    premium = np.asarray(sim.calculate("hr1428_benchmark_premium", year))
+    return {
+        "child_care_members_on_state_price": share(~cc_county & cc_state, child),
+        "child_care_members_on_national_price": share(~cc_county & ~cc_state, child),
+        "medicare_members_on_state_ma_pd_price": share(~ma_county & ma_state, medicare),
+        "medicare_members_with_no_ma_pd_price": share(~ma_county & ~ma_state, medicare),
+        "non_esi_members_with_zero_benchmark_premium": share(premium <= 0, non_esi),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +336,7 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
 
 def program_totals(sim, year: int) -> dict[str, np.ndarray]:
     out = {}
-    for name in (*DOLLARS, *COUNTS):
+    for name in (*DOLLARS, *COUNTS, NET_INCOME):
         out[name] = np.asarray(sim.calculate(name, year, map_to="household")).astype(float)
     out["_weight"] = np.asarray(sim.calculate("household_weight", year))
     out["_household"] = np.asarray(sim.calculate("household_id", year))
@@ -325,6 +362,11 @@ def compare_totals(a: dict, b: dict, reps: int) -> dict:
     return out
 
 
+def households_differing(a: dict, b: dict, name: str = NET_INCOME) -> dict:
+    diff = np.abs(b[name] - a[name]) > 1e-6
+    return {"households": int(diff.sum()), "weighted_share": float(np.sum(a["_weight"] * diff) / a["_weight"].sum())}
+
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -336,6 +378,10 @@ def fmt_total(value: float, unit: str) -> str:
     return f"{value / 1e6:,.2f}M"
 
 
+def fmt_share(value) -> str:
+    return "n/a" if value is None else f"{value:.1%}"
+
+
 def markdown(result: dict) -> str:
     s, t, info = result["spm_unit"], result["tax_unit"], result["sample"]
     lines = [
@@ -344,13 +390,14 @@ def markdown(result: dict) -> str:
         f"Generated by `scripts/hr1428_sample_run.py` on {result['generated_utc']} "
         f"(commit {result['provenance']['git_commit'][:7]}, policyengine-us "
         f"{result['provenance']['policyengine_us']}). Every figure is a weighted aggregate "
-        "over a sample; none comes from Fiscal Lab.",
+        "over a sample of PolicyEngine's Microcosm data; none comes from Fiscal Lab or was fitted to it.",
         "",
         "## Sample",
         "",
         f"- {info['draws']:,} systematic PPS draws from the Microcosm US {info['release_time_period']} "
-        f"release ({info['households']:,} distinct households, {info['persons']:,} persons; "
-        f"{info['households_hit_more_than_once']} households drawn twice or more).",
+        f"release, projected to {result['year']} by policyengine-us ({info['households']:,} distinct "
+        f"households, {info['persons']:,} persons; {info['households_hit_more_than_once']} households "
+        "drawn twice or more).",
         f"- Kish effective sample size: {info['kish_effective_n_sample']:,.0f} "
         f"(the full file's is {info['kish_effective_n_population']:,.0f}).",
         "- Standard errors resample households with replacement, "
@@ -358,11 +405,16 @@ def markdown(result: dict) -> str:
         "",
         "## The line against today's guideline",
         "",
+        f"**Headline: {s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})**, "
+        "the mean of each SPM unit's line divided by today's guideline for its size, weighted by SPM units. "
+        "This measure was chosen before the full sample was run; the others are alternates. "
+        f"Fiscal Lab reports a national average of about {FLAT_FACTOR} and a range of 1.54-2.54.",
+        "",
         "| Measure | SPM units | Tax units |",
         "|---|---|---|",
     ]
     for key, label in (
-        ("mean_ratio_unit_weighted", "Mean ratio, unit-weighted"),
+        ("mean_ratio_unit_weighted", "Mean ratio, unit-weighted (headline for SPM units)"),
         ("mean_ratio_person_weighted", "Mean ratio, person-weighted"),
         ("ratio_of_totals", "Ratio of weighted totals"),
     ):
@@ -379,8 +431,6 @@ def markdown(result: dict) -> str:
         )
     lines += [
         "",
-        f"Fiscal Lab reports a national average of about {FLAT_FACTOR} and a range of 1.54-2.54.",
-        "",
         "### Components, SPM units (mean dollars per unit, unit-weighted)",
         "",
         "| Component | Mean |",
@@ -392,6 +442,22 @@ def markdown(result: dict) -> str:
         f"| Sum before the floor | ${sum(s['components_mean_dollars_unit_weighted'].values()):,.0f} |",
         f"| Line after the floor | ${s['line_mean_dollars_unit_weighted']:,.0f} |",
         f"| Today's guideline | ${s['guideline_mean_dollars_unit_weighted']:,.0f} |",
+        "",
+        "### Lookups that fall back",
+        "",
+        "| Check | Share |",
+        "|---|---|",
+        f"| SPM units with no FMR (housing = $0), unit-weighted | {fmt_share(s['share_housing_zero_unit_weighted'])} |",
+    ]
+    for key, label in (
+        ("child_care_members_on_state_price", "Members under 5 priced at the State median"),
+        ("child_care_members_on_national_price", "Members under 5 priced at the national median"),
+        ("medicare_members_on_state_ma_pd_price", "Medicare-eligible members on the State MA-PD median"),
+        ("medicare_members_with_no_ma_pd_price", "Medicare-eligible members with no MA-PD price ($0)"),
+        ("non_esi_members_with_zero_benchmark_premium", "Members in (V) with a $0 benchmark premium"),
+    ):
+        lines.append(f"| {label}, person-weighted | {fmt_share(result['lookups'][key])} |")
+    lines += [
         "",
         "### By SPM unit size",
         "",
@@ -405,38 +471,52 @@ def markdown(result: dict) -> str:
         "",
         "## By State (SPM units, person-weighted)",
         "",
-        f"Across the {sp['states_shown']} States with at least {result['min_cell']} sample households, "
-        f"the mean ratio runs from {sp['min']:.2f} ({sp['min_state']}) to {sp['max']:.2f} "
-        f"({sp['max_state']}); the population-weighted 10th-90th percentile range is "
-        f"{sp['p10_across_states_person_weighted']:.2f}-{sp['p90_across_states_person_weighted']:.2f}. "
-        f"The other {sp['states_pooled']} States ({sp['pooled_sample_households']} sample households) "
-        f"are pooled: {sp['pooled_mean_ratio_person_weighted']:.2f}.",
+        f"Weighted by population, the middle 80 percent of the {sp['states_shown']} States with at least "
+        f"{result['min_cell']} sample households lie between {sp['p10_across_states_person_weighted']:.2f} "
+        f"and {sp['p90_across_states_person_weighted']:.2f}. The extremes, {sp['min']:.2f} ({sp['min_state']}) "
+        f"and {sp['max']:.2f} ({sp['max_state']}), carry sampling error; see each State's SE. The other "
+        f"{sp['states_pooled']} States ({sp['pooled_sample_households']} sample households) are pooled: "
+        f"{sp['pooled_mean_ratio_person_weighted']:.2f}.",
         "",
-        "| State | Sample households | Mean ratio |",
+        "| State | Sample households | Mean ratio (SE) |",
         "|---|---|---|",
     ]
     for state, v in s["by_state"].items():
-        ratio = "pooled" if v["mean_ratio_person_weighted"] is None else f"{v['mean_ratio_person_weighted']:.2f}"
+        ratio = (
+            "pooled"
+            if v["mean_ratio_person_weighted"] is None
+            else f"{v['mean_ratio_person_weighted']:.2f} ({v['se']:.2f})"
+        )
         lines.append(f"| {state} | {v['sample_households']} | {ratio} |")
     if "reach" in result:
+        reach = result["reach"]
+        net = reach["net_income_households_differing_a_vs_b"]
         lines += [
             "",
             "## Reach check",
             "",
             f"A = the structural reform in flat mode (each overridden line = {FLAT_FACTOR} x today's "
             f"guideline); B = the parametric `hr1428_poverty_line` (the guideline parameter x {FLAT_FACTOR}). "
-            "B moves every guideline reader; A moves only the overridden variables and their readers. "
-            "B - A is what the unpatched readers carry. H = the household line. Medicaid and CHIP "
-            "appear only as eligible-person counts. All are sample estimates of national totals.",
+            "B moves every guideline reader; A moves only the overridden variables and their readers, so "
+            "B - A is what the readers left on today's guideline carry, for the programs listed. "
+            "H = the household line. Medicaid and CHIP appear only as eligible-person counts.",
+            "",
+            f"Across all programs, {net['households']} sample households "
+            f"({net['weighted_share']:.2%} of households, weighted) have a different net income under B than "
+            "under A. Programs whose benefits do not reach a listed total or net income would not show here.",
+            "",
+            "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
+            "year runner's uprated year files, so their levels are not comparable with the full-year outputs.",
             "",
             "| Program | Baseline | A: flat structural | B: parametric | B - A (SE) | Households differing | H: household line |",
             "|---|---|---|---|---|---|---|",
         ]
-        for name, v in result["reach"]["flat_vs_parametric"].items():
-            h = result["reach"]["household_line_totals"][name]
-            base = result["reach"]["baseline_totals"][name]
+        for name, v in reach["flat_vs_parametric"].items():
+            h = reach["household_line_totals"][name]
+            base = reach["baseline_totals"][name]
             lines.append(
-                f"| {v['label']} | {fmt_total(base, v['unit'])} | {fmt_total(v['a_total'], v['unit'])} | {fmt_total(v['b_total'], v['unit'])} "
+                f"| {v['label']} | {fmt_total(base, v['unit'])} | {fmt_total(v['a_total'], v['unit'])} "
+                f"| {fmt_total(v['b_total'], v['unit'])} "
                 f"| {fmt_total(v['b_minus_a'], v['unit'])} ({fmt_total(v['b_minus_a_se'], v['unit'])}) "
                 f"| {v['households_differing']} | {fmt_total(h, v['unit'])} |"
             )
@@ -444,7 +524,7 @@ def markdown(result: dict) -> str:
         "",
         "## Run",
         "",
-        f"- Release sha256 `{result['provenance']['release_sha256']}`.",
+        f"- Microcosm release sha256 `{result['provenance']['release_sha256']}`; seed {info['seed']}.",
         f"- Wall time {result['run']['seconds']:,.0f} s; peak resident memory {result['run']['peak_rss_gb']:.1f} GB.",
         "",
     ]
@@ -453,7 +533,7 @@ def markdown(result: dict) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--release", type=Path, default=DEFAULT_RELEASE)
+    parser.add_argument("--release", type=Path, required=True, help="Microcosm US 2024 release .h5")
     parser.add_argument("--households", type=int, default=3000)
     parser.add_argument("--year", type=int, default=2031)
     parser.add_argument("--seed", type=int, default=20261201)
@@ -466,7 +546,7 @@ def main() -> None:
         parser.error("the brief caps the sample at 3,000 households")
 
     started = time.time()
-    log(f"sampling {args.households} households from {args.release.name}")
+    log(f"sampling {args.households} households")
     dataset, info = sample_dataset(args.release, args.households, args.seed)
     log(f"sample: {info}")
 
@@ -475,8 +555,9 @@ def main() -> None:
     for unit in ("spm_unit", "tax_unit"):
         frame = unit_frame(sim, args.year, unit)
         result[unit] = summarize_line(frame, unit, args.min_cell, args.bootstrap)
-        log(f"{unit}: mean ratio {result[unit]['mean_ratio_unit_weighted']:.3f}")
+        log(f"{unit} done")
         del frame
+    result["lookups"] = lookup_diagnostics(sim, args.year)
 
     if args.reach:
         from policyengine_core.reforms import Reform
@@ -499,27 +580,29 @@ def main() -> None:
         log("parametric run")
         sim = microsim(dataset, Reform.from_dict(hr1428_poverty_line(FLAT_FACTOR), country_id="us"))
         parametric = program_totals(sim, args.year)
+
+        def totals(run):
+            return {name: float(np.sum(run[name] * run["_weight"])) for name in (*DOLLARS, *COUNTS)}
+
         result["reach"] = {
             "flat_vs_parametric": compare_totals(flat, parametric, args.bootstrap),
-            "household_line_totals": {
-                name: float(np.sum(household_line[name] * household_line["_weight"]))
-                for name in (*DOLLARS, *COUNTS)
-            },
-            "baseline_totals": {
-                name: float(np.sum(baseline[name] * baseline["_weight"]))
-                for name in (*DOLLARS, *COUNTS)
-            },
+            "net_income_households_differing_a_vs_b": households_differing(flat, parametric),
+            "net_income_households_differing_baseline_vs_a": households_differing(baseline, flat),
+            "household_line_totals": totals(household_line),
+            "baseline_totals": totals(baseline),
         }
     del sim
     gc.collect()
 
     result["generated_utc"] = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())
     result["provenance"] = {
-        "release": str(args.release.name),
         "release_sha256": sha256(args.release),
         "git_commit": subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
         ).stdout.strip(),
+        "git_dirty": bool(
+            subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        ),
         "policyengine_us": metadata.version("policyengine-us"),
     }
     result["run"] = {

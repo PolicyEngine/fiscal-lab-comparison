@@ -55,10 +55,10 @@ counts). It writes:
 | `study_year` | `STUDYYEAR` | Year the market rate survey data were collected |
 | `center_infant_weekly` | `MCINFANT` | Aggregated weekly, full-time median price, center-based care, 0-23 months |
 | `center_toddler_weekly` | `MCTODDLER` | Same, 24-35 months |
-| `center_preschool_weekly` | `MCPRESCHOOL` | Same, 36-54 months |
+| `center_preschool_weekly` | `MCPRESCHOOL` | Same, 36 months to school age |
 | `home_infant_weekly` | `MFCCINFANT` | Aggregated weekly, full-time median price, family child care, 0-23 months |
 | `home_toddler_weekly` | `MFCCTODDLER` | Same, 24-35 months |
-| `home_preschool_weekly` | `MFCCPRESCHOOL` | Same, 36-54 months |
+| `home_preschool_weekly` | `MFCCPRESCHOOL` | Same, 36 months to school age |
 
 Appendix C spells the price columns `MCInfant`, `MFCCInfant` and so on; the
 file uses upper case (`MCINFANT`). The flag columns keep mixed case
@@ -187,8 +187,7 @@ medians; no Microcosm household carries them.
 
 ### Microcosm
 
-Microcosm `populace_us_2024.h5` (release
-`microcosm-us-2024-national/populace-us-2024-spm-20260915`), household table,
+The Microcosm US 2024 release, household table,
 `county_fips` column only, unweighted record counts: 57,240 households in
 2,826 counties. The county table matches 2,609 of those counties (2,488 of
 them with a home infant price) and 54,704 households (95.57%). Unmatched:
@@ -206,9 +205,11 @@ Hawaii (Kauai, 1, 37). Microcosm has no Puerto Rico households; the table's
   family child care prices side by side; a reform must choose one or blend
   them.
 - Age mapping by PE age in years: under 2 to infant (0-23 months), 2 to
-  toddler (24-35), 3 and 4 to preschool (36-54). NDCP's preschool band ends
-  at 54 months, so 55-59 months has no exact band; NDCP files that span
-  under `MC54toSA` (54 months to school age), which this table leaves out.
+  toddler (24-35), 3 and 4 to preschool. NDCP's preschool price is the mode
+  of its six-month bands from 36 months to school age, including `MC54toSA`
+  (an independent check reproduces 99.8 percent of preschool prices only
+  with that band), so 4-year-olds are covered. Earlier drafts of this note
+  said otherwise; the numbers were never affected.
 - Annual cost = weekly x 52, full-time, one child per member under 5, up to
   six.
 - No uprating: prices stay in each county's study-year dollars. Moving them
@@ -235,7 +236,23 @@ Hawaii (Kauai, 1, 37). Microcosm has no Puerto Rico households; the table's
   Mississippi rows. Those cells stay empty rather than borrowing another
   year.
 - State medians are unweighted across counties, not population-weighted,
-  and mix study years where a state's counties differ.
+  and mix study years where a state's counties differ (Missouri's row,
+  labelled 2018, mixes 2016, 2018 and 2020; 44 of Illinois' 102 counties
+  are 2020).
+- 693 county rows (23.2 percent) come from State-years that Appendix B
+  (pp. 49-50) lists as excluded: AK 2022, AR 2021, KS 2022, KY 2022, LA
+  2022, MI 2022, MO 2020, MT 2022, PA 2020, SC 2022, VT 2021 and WV 2022.
+  Every one is a linear-trend extrapolation (pp. 19-21), so Kansas,
+  Kentucky, Louisiana, Michigan, Montana, South Carolina and West Virginia
+  have no surveyed 2022 price.
+- California, North Carolina and Virginia's 2022 rows are propensity-score
+  extrapolations from 2018 (Appendix B code 6), and are the only rows whose
+  age-group price differs from the mode of its six-month bands.
+- The table uses the broad age-group prices, although the report (p. 7)
+  "strongly recommend[s]" the six-month bands. The center infant price
+  averages 1.6 percent above the plain mean of its four bands.
+- Indiana and New Mexico have no prices at any level (2,043 Microcosm
+  household records); the reform gives them the national median.
 - Prices are market-rate survey medians from state CCDF market rate surveys,
   for full-time care, before subsidies. They are not what families pay on
   average, and they say nothing about use of care. The bill's (III) applies

@@ -20,7 +20,7 @@ Run:
     --extract-dir <raw>/extracted \
     --out-county fiscal_lab_comparison/hr1428_line/data/ma_pd_min_premium_by_county.csv \
     --out-state fiscal_lab_comparison/hr1428_line/data/ma_pd_min_premium_by_state.csv
-Optional --microcosm-h5 <populace_us_2024.h5> prints county coverage counts
+Optional --microcosm-h5 <MICROCOSM_US_2024.h5> prints county coverage counts
 (reads only the household county_fips column).
 """
 

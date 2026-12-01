@@ -414,6 +414,22 @@ def test_virginia_limit_keeps_its_dollar_value(systems, baseline_system):
     assert ratio_new * new_line == pytest.approx(ratio_old * old_line, rel=1e-5)
 
 
+def test_msp_line_uses_couple_size_with_own_costs(systems):
+    # A Medicare-eligible grandparent in a married couple's SPM unit.
+    # policyengine-us sizes msp_fpg from the SPM unit's married flag (2), and
+    # the reform keeps that size but prices only the grandparent's own
+    # marital unit: a deliberate choice, pinned here.
+    system = systems()
+    sim = run(system, situation(FAMILY, marital=[["worker", "partner"], ["baby"], ["grandparent"]]))
+    assert bool(sim.calculate("spm_unit_is_married", "2031")[0])
+    own = {c: float(sim.calculate(f"hr1428_{c}_cost", "2031")[3]) for c in hr.MEMBER_COMPONENTS}
+    expected = hr.program_line(
+        system.parameters, 2031, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([2]),
+        lambda c: np.array([own[c]]),
+    )[0]
+    assert float(sim.calculate("msp_fpg", "2031")[3]) == pytest.approx(expected, rel=1e-6)
+
+
 def test_flat_factor_mode_scales_today_guideline(systems, baseline_system):
     sit = situation(FAMILY, marital=[["worker", "partner"], ["baby"], ["grandparent"]])
     flat, base = run(systems(flat_factor=1.97), sit), run(baseline_system, sit)

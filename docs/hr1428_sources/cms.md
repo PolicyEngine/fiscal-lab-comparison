@@ -139,8 +139,7 @@ uses; the script reads it directly so a stray `./data/` copy cannot shadow it.
 
 ### Microcosm coverage
 
-Microcosm `populace_us_2024.h5` (release
-`microcosm-us-2024-national/populace-us-2024-spm-20260915`), household table,
+The Microcosm US 2024 release, household table,
 `county_fips` column only, unweighted record counts: 57,240 households in
 2,826 counties. The county table covers 2,674 of those counties and 55,365
 households (96.72%). The 1,875 households without a value sit in AK (826),

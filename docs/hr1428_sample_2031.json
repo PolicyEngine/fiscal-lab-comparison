@@ -442,15 +442,15 @@
       },
       "7": {
         "units": 9,
-        "mean_ratio_unit_weighted": 1.8665404775506136
+        "mean_ratio_unit_weighted": null
       },
       "8": {
         "units": 9,
-        "mean_ratio_unit_weighted": 1.831265994288719
+        "mean_ratio_unit_weighted": null
       },
       "9+": {
         "units": 3,
-        "mean_ratio_unit_weighted": 1.4741271449868603
+        "mean_ratio_unit_weighted": null
       }
     },
     "by_state": {
@@ -788,8 +788,8 @@
         "unit": "dollars",
         "a_total": 121876385642.52974,
         "b_total": 121532609796.78197,
-        "b_minus_a": -343775845.74777174,
-        "b_minus_a_se": 238480275.35950044,
+        "b_minus_a": null,
+        "b_minus_a_se": null,
         "households_differing": 2
       },
       "wic": {
@@ -806,8 +806,8 @@
         "unit": "dollars",
         "a_total": 4445701795.757958,
         "b_total": 5592808849.289208,
-        "b_minus_a": 1147107053.53125,
-        "b_minus_a_se": 795653023.3891232,
+        "b_minus_a": null,
+        "b_minus_a_se": null,
         "households_differing": 2
       },
       "aca_ptc": {
@@ -842,8 +842,8 @@
         "unit": "dollars",
         "a_total": 2844442463.112,
         "b_total": 3163910894.03295,
-        "b_minus_a": 319468430.92094994,
-        "b_minus_a_se": 348049069.07642543,
+        "b_minus_a": null,
+        "b_minus_a_se": null,
         "households_differing": 1
       },
       "household_state_benefits": {
@@ -851,8 +851,8 @@
         "unit": "dollars",
         "a_total": 11348422143.90045,
         "b_total": 11667890574.8214,
-        "b_minus_a": 319468430.92094994,
-        "b_minus_a_se": 348049069.07642543,
+        "b_minus_a": null,
+        "b_minus_a_se": null,
         "households_differing": 1
       },
       "state_income_tax": {
@@ -869,8 +869,8 @@
         "unit": "persons",
         "a_total": 117391020.5625,
         "b_total": 117433430.61328125,
-        "b_minus_a": 42410.05078125,
-        "b_minus_a_se": 43413.88696181191,
+        "b_minus_a": null,
+        "b_minus_a_se": null,
         "households_differing": 1
       },
       "is_chip_eligible": {
@@ -918,15 +918,15 @@
       "is_chip_eligible": 5216436.24609375
     }
   },
-  "generated_utc": "2026-12-01T20:01Z",
+  "generated_utc": "2026-12-01T20:22Z",
   "provenance": {
     "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
-    "git_commit": "4010b7f9aad1cb187e3183b98d9236bb67889270",
+    "git_commit": "a8ac69cbb39d412e89296d2a5eedc48539d05f1d",
     "git_dirty": false,
     "policyengine_us": "2.2.2"
   },
   "run": {
-    "seconds": 311.96504306793213,
-    "peak_rss_gb": 8.654635008
+    "seconds": 267.0194659233093,
+    "peak_rss_gb": 8.919826432
   }
 }

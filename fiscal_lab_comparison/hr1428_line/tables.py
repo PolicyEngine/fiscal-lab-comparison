@@ -21,7 +21,7 @@ Tests replace them with small hand-built tables through ``use_tables``.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -55,6 +55,10 @@ class Tables:
     ma_pd_county: pd.Series
     ma_pd_state: pd.Series
     ma_pd_plan_year: int
+    # Derived from child_care_county (any value passed is replaced): the
+    # median county price in the most common study year, for States with no
+    # NDCP prices at all (Indiana, New Mexico).
+    child_care_national: pd.Series | None = field(default=None, compare=False)
 
     def __post_init__(self):
         missing = [n for n in range(1, 9) if n not in self.ce_fcti]
@@ -67,6 +71,13 @@ class Tables:
         absent = [c for c in MEPS_CATEGORIES if c not in self.meps_oop]
         if absent:
             raise ValueError(f"meps_oop lacks {absent}")
+        object.__setattr__(self, "child_care_national", national_child_care(self.child_care_county))
+
+
+def national_child_care(county: pd.DataFrame) -> pd.Series:
+    year = int(county["study_year"].mode().iloc[0])
+    latest = county[county["study_year"] == year]
+    return pd.Series({"study_year": year, **latest[list(CHILD_CARE_PRICES)].median().to_dict()})
 
 
 def _single(series: pd.Series, name: str) -> int:

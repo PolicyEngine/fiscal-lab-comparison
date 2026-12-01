@@ -222,6 +222,15 @@ def test_child_care_state_fallback(systems):
     assert cost == pytest.approx(300 * 52 * cpi(system, 2031) / cpi(system, 2021), rel=1e-6)
 
 
+def test_child_care_national_fallback(systems):
+    # Indiana has no county or State row: the national median, which in the
+    # hand tables is LA's 2022 row.
+    system = systems()
+    sim = run(system, situation({"adult": {"age": 30}, "baby": {"age": 0}}, county="18097", state="IN"))
+    cost = float(sim.calculate("hr1428_child_care_cost", "2031")[1])
+    assert cost == pytest.approx(400 * 52 * cpi(system, 2031) / cpi(system, 2022), rel=1e-6)
+
+
 def test_member_cap_of_six(systems):
     system = systems()
     people = {"adult": {"age": 30, "has_esi": True}}
@@ -477,3 +486,5 @@ def test_committed_tables():
     assert (tables.child_care_county.index.str.len() == 5).all()
     assert (tables.ma_pd_county.index.str.len() == 5).all()
     assert (tables.ma_pd_county >= 0).all()
+    national = tables.child_care_national
+    assert national["study_year"] == 2022 and national["center_infant_weekly"] > 0

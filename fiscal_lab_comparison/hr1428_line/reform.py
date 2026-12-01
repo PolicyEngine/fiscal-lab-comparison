@@ -349,10 +349,10 @@ class hr1428_child_care_cost(Variable):
     unit = USD
     label = "H.R. 1428: child care price for a member under 5"
     documentation = (
-        "NDCP weekly full-time median for the county (state median where the "
-        "county has none) for the member's age group (infant under 2, toddler "
-        "2, preschool 3-4), times 52, from the county's latest study year to "
-        "this year by CPI-U."
+        "NDCP weekly full-time median for the county (the State median where "
+        "the county has none, the national median where the State has none) "
+        "for the member's age group (infant under 2, toddler 2, preschool "
+        "3-4), times 52, from the price's study year to this year by CPI-U."
     )
 
     def formula(person, period, parameters):
@@ -365,6 +365,9 @@ class hr1428_child_care_cost(Variable):
         prices = _county_then_state(
             t.child_care_county[columns], t.child_care_state[columns], county, state
         )
+        # No county or State row at all (Indiana, New Mexico): national median.
+        unpriced = np.isnan(prices[:, 0])
+        prices[unpriced] = t.child_care_national[columns].to_numpy(dtype=float)
         col = {name: k for k, name in enumerate(columns)}
         group = np.where(age < 2, "infant", np.where(age < 3, "toddler", "preschool"))
 

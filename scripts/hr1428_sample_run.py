@@ -396,8 +396,8 @@ def markdown(result: dict) -> str:
         "",
         f"- {info['draws']:,} systematic PPS draws from the Microcosm US {info['release_time_period']} "
         f"release, projected to {result['year']} by policyengine-us ({info['households']:,} distinct "
-        f"households, {info['persons']:,} persons; {info['households_hit_more_than_once']} households "
-        "drawn twice or more).",
+        f"households, {info['persons']:,} persons; households drawn twice or more: "
+        f"{info['households_hit_more_than_once']}).",
         f"- Kish effective sample size: {info['kish_effective_n_sample']:,.0f} "
         f"(the full file's is {info['kish_effective_n_population']:,.0f}).",
         "- Standard errors resample households with replacement, "

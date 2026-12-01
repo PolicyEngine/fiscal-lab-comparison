@@ -2,7 +2,14 @@
 
 `hr1428_poverty_line` in `fiscal_lab_comparison/reforms.py` prices H.R. 1428 by multiplying today's poverty guideline by 1.97, Fiscal Lab's national average. The bill does something else: it defines a line for each household from the costs it faces in its county. `fiscal_lab_comparison/hr1428_line/` computes that line for every program unit PolicyEngine tests against the guideline, and puts it in place of the guideline from 2030.
 
-Results from the 2031 Microcosm sample are in [`hr1428_sample_2031.md`](hr1428_sample_2031.md).
+## Results from a 2031 sample
+
+[`hr1428_sample_2031.md`](hr1428_sample_2031.md) has the full tables. On a systematic sample of 3,000 Microcosm households, projected to 2031:
+
+- **The line averages 1.98 times today's guideline** (SE 0.01): the mean of each SPM unit's line divided by the guideline for its size, weighted by SPM units, the measure chosen before the run. Weighting by persons gives 1.97, and the ratio of total lines to total guidelines 1.97. Fiscal Lab reports about 1.97; nothing here was fitted to that figure. Tax units average 2.02.
+- **It varies by household.** The middle half of SPM units lie between 1.53 and 2.32 times the guideline, and a tenth sit above 2.77. Rent is the largest component on average ($26,400 of a $55,900 mean line), then food, clothing, phone and internet ($17,100) and benchmark premiums for members without employer coverage or Medicare ($9,500). The floor binds for 0.1 percent of units.
+- **By State,** the middle 80 percent of the population lives in States averaging 1.64 to 2.39, from Iowa (1.46) to California (2.45); State standard errors run from 0.03 to 0.21. Fiscal Lab gives a range of 1.54-2.54.
+- **The overridden variables carry almost all of a parametric 1.97 run.** Setting every overridden line to 1.97 x the guideline matches the parametric run to within sampling error on SNAP, WIC, the ACA credit, Medicare Savings Programs, school meals and Medicaid and CHIP eligibility. The readers left on today's guideline change net income for 18 of 2,999 sample households (0.6 percent, weighted), mainly through State TANF (+$1.15 billion, SE $0.80 billion) and the Kentucky and West Virginia tax credits ($0.71 billion less State tax, SE $0.20 billion).
 
 ## Run it
 

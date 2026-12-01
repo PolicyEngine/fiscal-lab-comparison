@@ -1,0 +1,932 @@
+{
+  "year": 2031,
+  "sample": {
+    "draws": 3000,
+    "households": 2999,
+    "households_hit_more_than_once": 1,
+    "seed": 20261201,
+    "weight_total": 122537091.8856833,
+    "kish_effective_n_population": 9174.432030037511,
+    "kish_effective_n_sample": 2998.0013324450374,
+    "persons": 8295,
+    "release_time_period": 2024
+  },
+  "min_cell": 10,
+  "bootstrap_reps": 500,
+  "spm_unit": {
+    "units": 3139,
+    "mean_ratio_unit_weighted": 1.977820521288629,
+    "mean_ratio_unit_weighted_se": 0.01067099740707698,
+    "mean_ratio_person_weighted": 1.9711537882496444,
+    "mean_ratio_person_weighted_se": 0.011465980565207697,
+    "ratio_of_totals": 1.9736037978363283,
+    "ratio_of_totals_se": 0.011211468109810647,
+    "percentiles_unit_weighted": {
+      "p10": 1.3078361077514153,
+      "p25": 1.5284961199713714,
+      "p50": 1.8895505051657053,
+      "p75": 2.3247488285223072,
+      "p90": 2.773064761427747
+    },
+    "share_at_floor_unit_weighted": 0.0012738851364701986,
+    "by_size": {
+      "1": {
+        "units": 618,
+        "mean_ratio_unit_weighted": 2.081482525584961
+      },
+      "2": {
+        "units": 1197,
+        "mean_ratio_unit_weighted": 1.8775376570612046
+      },
+      "3": {
+        "units": 548,
+        "mean_ratio_unit_weighted": 2.115506115012343
+      },
+      "4": {
+        "units": 451,
+        "mean_ratio_unit_weighted": 1.9335359686108444
+      },
+      "5": {
+        "units": 205,
+        "mean_ratio_unit_weighted": 2.034933114691303
+      },
+      "6": {
+        "units": 73,
+        "mean_ratio_unit_weighted": 1.9424023627268658
+      },
+      "7": {
+        "units": 23,
+        "mean_ratio_unit_weighted": 1.821043640509046
+      },
+      "8": {
+        "units": 13,
+        "mean_ratio_unit_weighted": 1.7766009279119954
+      },
+      "9+": {
+        "units": 11,
+        "mean_ratio_unit_weighted": 1.7632881642845473
+      }
+    },
+    "components_mean_dollars_unit_weighted": {
+      "fcti": 17087.40234375,
+      "housing": 26411.978515625,
+      "child_care": 2029.1544189453125,
+      "esi": 499.6885681152344,
+      "non_esi": 9503.8916015625,
+      "medicare": 350.308349609375
+    },
+    "guideline_mean_dollars_unit_weighted": 28316.361951624735,
+    "line_mean_dollars_unit_weighted": 55885.28125,
+    "share_housing_zero_unit_weighted": 0.0,
+    "by_state": {
+      "AK": {
+        "sample_households": 6,
+        "person_weight_share": 0.0024099289070972406,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "AL": {
+        "sample_households": 45,
+        "person_weight_share": 0.013977587661163996,
+        "mean_ratio_person_weighted": 1.577483310536347,
+        "se": 0.0703055141192042
+      },
+      "AR": {
+        "sample_households": 26,
+        "person_weight_share": 0.010483190745872997,
+        "mean_ratio_person_weighted": 1.7101342380977664,
+        "se": 0.10406824443664138
+      },
+      "AZ": {
+        "sample_households": 66,
+        "person_weight_share": 0.02060489215568141,
+        "mean_ratio_person_weighted": 2.0394970301420243,
+        "se": 0.0548117895937329
+      },
+      "CA": {
+        "sample_households": 333,
+        "person_weight_share": 0.1177250271117002,
+        "mean_ratio_person_weighted": 2.4470387522904944,
+        "se": 0.03702686058840039
+      },
+      "CO": {
+        "sample_households": 51,
+        "person_weight_share": 0.014700566333293167,
+        "mean_ratio_person_weighted": 2.0573694426463205,
+        "se": 0.067922660230367
+      },
+      "CT": {
+        "sample_households": 33,
+        "person_weight_share": 0.011567658754066755,
+        "mean_ratio_person_weighted": 2.190297082294775,
+        "se": 0.12269924736609743
+      },
+      "DC": {
+        "sample_households": 7,
+        "person_weight_share": 0.0018074466803229305,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "DE": {
+        "sample_households": 10,
+        "person_weight_share": 0.003976382696710447,
+        "mean_ratio_person_weighted": 1.823350209876115,
+        "se": 0.09136032004357549
+      },
+      "FL": {
+        "sample_households": 216,
+        "person_weight_share": 0.07000843475117484,
+        "mean_ratio_person_weighted": 2.1243000277904183,
+        "se": 0.040182096607175574
+      },
+      "GA": {
+        "sample_households": 96,
+        "person_weight_share": 0.031088082901554404,
+        "mean_ratio_person_weighted": 1.9710577027463871,
+        "se": 0.05974981366308302
+      },
+      "HI": {
+        "sample_households": 11,
+        "person_weight_share": 0.004578864923484758,
+        "mean_ratio_person_weighted": 1.8947927922838599,
+        "se": 0.09077481352450703
+      },
+      "IA": {
+        "sample_households": 28,
+        "person_weight_share": 0.009037233401614652,
+        "mean_ratio_person_weighted": 1.4594785352145452,
+        "se": 0.06672864311419706
+      },
+      "ID": {
+        "sample_households": 16,
+        "person_weight_share": 0.0057838293770333775,
+        "mean_ratio_person_weighted": 1.509087246103729,
+        "se": 0.05785953125898033
+      },
+      "IL": {
+        "sample_households": 116,
+        "person_weight_share": 0.03638992649716833,
+        "mean_ratio_person_weighted": 1.8837358032054177,
+        "se": 0.05656218413922525
+      },
+      "IN": {
+        "sample_households": 60,
+        "person_weight_share": 0.020966381491745994,
+        "mean_ratio_person_weighted": 1.7092271193189978,
+        "se": 0.04791805457506313
+      },
+      "KS": {
+        "sample_households": 27,
+        "person_weight_share": 0.008193758284130619,
+        "mean_ratio_person_weighted": 1.5246629654413597,
+        "se": 0.09348809016679775
+      },
+      "KY": {
+        "sample_households": 41,
+        "person_weight_share": 0.014098084106518858,
+        "mean_ratio_person_weighted": 1.6101519158896331,
+        "se": 0.07618405826538426
+      },
+      "LA": {
+        "sample_households": 42,
+        "person_weight_share": 0.013375105434389686,
+        "mean_ratio_person_weighted": 1.804184554724779,
+        "se": 0.07184805308793192
+      },
+      "MA": {
+        "sample_households": 65,
+        "person_weight_share": 0.01952042414748765,
+        "mean_ratio_person_weighted": 2.2636472582792995,
+        "se": 0.06762481924402725
+      },
+      "MD": {
+        "sample_households": 55,
+        "person_weight_share": 0.019761417038197372,
+        "mean_ratio_person_weighted": 1.9652127288161343,
+        "se": 0.06633296201898652
+      },
+      "ME": {
+        "sample_households": 13,
+        "person_weight_share": 0.003976382696710447,
+        "mean_ratio_person_weighted": 2.008793816161724,
+        "se": 0.17658226432884086
+      },
+      "MI": {
+        "sample_households": 92,
+        "person_weight_share": 0.029521629111941197,
+        "mean_ratio_person_weighted": 1.6284198022001373,
+        "se": 0.0420493036954799
+      },
+      "MN": {
+        "sample_households": 54,
+        "person_weight_share": 0.016869502349680685,
+        "mean_ratio_person_weighted": 1.7647805108312187,
+        "se": 0.08204358245851308
+      },
+      "MO": {
+        "sample_households": 54,
+        "person_weight_share": 0.015905530786841787,
+        "mean_ratio_person_weighted": 1.6822473499218222,
+        "se": 0.05907643285321803
+      },
+      "MS": {
+        "sample_households": 27,
+        "person_weight_share": 0.009639715628388962,
+        "mean_ratio_person_weighted": 1.6699470127711036,
+        "se": 0.07276533514653048
+      },
+      "MT": {
+        "sample_households": 10,
+        "person_weight_share": 0.003012411133871551,
+        "mean_ratio_person_weighted": 2.1234649800171175,
+        "se": 0.12254680422358466
+      },
+      "NC": {
+        "sample_households": 99,
+        "person_weight_share": 0.03265453669116761,
+        "mean_ratio_person_weighted": 1.7791035064430973,
+        "se": 0.053472083716005606
+      },
+      "ND": {
+        "sample_households": 7,
+        "person_weight_share": 0.0020484395710326547,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "NE": {
+        "sample_households": 16,
+        "person_weight_share": 0.005301843595613929,
+        "mean_ratio_person_weighted": 1.687645473628571,
+        "se": 0.11710299435042296
+      },
+      "NH": {
+        "sample_households": 13,
+        "person_weight_share": 0.0051813471502590676,
+        "mean_ratio_person_weighted": 1.9188162732667995,
+        "se": 0.04770176484369529
+      },
+      "NJ": {
+        "sample_households": 84,
+        "person_weight_share": 0.028919146885166887,
+        "mean_ratio_person_weighted": 2.2586352590095187,
+        "se": 0.06613143387691281
+      },
+      "NM": {
+        "sample_households": 20,
+        "person_weight_share": 0.006386311603807687,
+        "mean_ratio_person_weighted": 1.8796978476700126,
+        "se": 0.07795627755136715
+      },
+      "NV": {
+        "sample_households": 28,
+        "person_weight_share": 0.010001204964453548,
+        "mean_ratio_person_weighted": 2.0096875169583344,
+        "se": 0.08834015485058683
+      },
+      "NY": {
+        "sample_households": 184,
+        "person_weight_share": 0.05904325822388239,
+        "mean_ratio_person_weighted": 2.3178425843854384,
+        "se": 0.05262187633469182
+      },
+      "OH": {
+        "sample_households": 108,
+        "person_weight_share": 0.03651042294252319,
+        "mean_ratio_person_weighted": 1.6381838513279872,
+        "se": 0.044768067871771816
+      },
+      "OK": {
+        "sample_households": 37,
+        "person_weight_share": 0.011326665863357031,
+        "mean_ratio_person_weighted": 1.8956576947493082,
+        "se": 0.07147954728588064
+      },
+      "OR": {
+        "sample_households": 38,
+        "person_weight_share": 0.01072418363658272,
+        "mean_ratio_person_weighted": 1.9104826549168727,
+        "se": 0.07077676890804938
+      },
+      "PA": {
+        "sample_households": 121,
+        "person_weight_share": 0.040486805639233646,
+        "mean_ratio_person_weighted": 1.7386612247594198,
+        "se": 0.0442665494492605
+      },
+      "RI": {
+        "sample_households": 11,
+        "person_weight_share": 0.003494396915290999,
+        "mean_ratio_person_weighted": 2.1737350722119526,
+        "se": 0.1809723902993114
+      },
+      "SC": {
+        "sample_households": 50,
+        "person_weight_share": 0.015303048560067478,
+        "mean_ratio_person_weighted": 1.7291150345873305,
+        "se": 0.05546007859417638
+      },
+      "SD": {
+        "sample_households": 8,
+        "person_weight_share": 0.002530425352452103,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "TN": {
+        "sample_households": 63,
+        "person_weight_share": 0.022894324617423786,
+        "mean_ratio_person_weighted": 1.8349126664610917,
+        "se": 0.07604200698907371
+      },
+      "TX": {
+        "sample_households": 258,
+        "person_weight_share": 0.09278226292324376,
+        "mean_ratio_person_weighted": 1.9547645055666916,
+        "se": 0.03179213903480819
+      },
+      "UT": {
+        "sample_households": 27,
+        "person_weight_share": 0.009880708519098686,
+        "mean_ratio_person_weighted": 1.635026722996861,
+        "se": 0.07606294795208166
+      },
+      "VA": {
+        "sample_households": 74,
+        "person_weight_share": 0.025424749969875888,
+        "mean_ratio_person_weighted": 1.9041539725152024,
+        "se": 0.055680087856310186
+      },
+      "VT": {
+        "sample_households": 7,
+        "person_weight_share": 0.0016869502349680684,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "WA": {
+        "sample_households": 68,
+        "person_weight_share": 0.023496806844198095,
+        "mean_ratio_person_weighted": 2.0833829522692526,
+        "se": 0.07091343630116967
+      },
+      "WI": {
+        "sample_households": 57,
+        "person_weight_share": 0.018074466803229303,
+        "mean_ratio_person_weighted": 1.7300614361854298,
+        "se": 0.07166083390933745
+      },
+      "WV": {
+        "sample_households": 15,
+        "person_weight_share": 0.0051813471502590676,
+        "mean_ratio_person_weighted": 1.753742709150922,
+        "se": 0.2058696974412029
+      },
+      "WY": {
+        "sample_households": 6,
+        "person_weight_share": 0.0016869502349680684,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      }
+    },
+    "state_spread": {
+      "states_shown": 45,
+      "states_pooled": 6,
+      "pooled_sample_households": 41,
+      "pooled_mean_ratio_person_weighted": 1.734147217144426,
+      "p10_across_states_person_weighted": 1.636827516195602,
+      "p90_across_states_person_weighted": 2.3886847094453074,
+      "min": 1.4594785352145452,
+      "min_state": "IA",
+      "max": 2.4470387522904944,
+      "max_state": "CA"
+    }
+  },
+  "tax_unit": {
+    "units": 4027,
+    "mean_ratio_unit_weighted": 2.0165478423962124,
+    "mean_ratio_unit_weighted_se": 0.011088646536182613,
+    "mean_ratio_person_weighted": 2.008006418500308,
+    "mean_ratio_person_weighted_se": 0.011480191583947509,
+    "ratio_of_totals": 2.011796511810586,
+    "ratio_of_totals_se": 0.011457864257958524,
+    "percentiles_unit_weighted": {
+      "p10": 1.3280105322327944,
+      "p25": 1.5668370689337807,
+      "p50": 1.9335139956550804,
+      "p75": 2.3572131040449196,
+      "p90": 2.815566997786572
+    },
+    "share_at_floor_unit_weighted": 0.0007447864045388997,
+    "by_size": {
+      "1": {
+        "units": 1617,
+        "mean_ratio_unit_weighted": 2.0677975984605372
+      },
+      "2": {
+        "units": 1373,
+        "mean_ratio_unit_weighted": 1.9164764488010564
+      },
+      "3": {
+        "units": 501,
+        "mean_ratio_unit_weighted": 2.1660880344201545
+      },
+      "4": {
+        "units": 345,
+        "mean_ratio_unit_weighted": 1.966562253057575
+      },
+      "5": {
+        "units": 133,
+        "mean_ratio_unit_weighted": 2.064622404638379
+      },
+      "6": {
+        "units": 37,
+        "mean_ratio_unit_weighted": 1.885589052667229
+      },
+      "7": {
+        "units": 9,
+        "mean_ratio_unit_weighted": 1.8665404775506136
+      },
+      "8": {
+        "units": 9,
+        "mean_ratio_unit_weighted": 1.831265994288719
+      },
+      "9+": {
+        "units": 3,
+        "mean_ratio_unit_weighted": 1.4741271449868603
+      }
+    },
+    "by_state": {
+      "AK": {
+        "sample_households": 6,
+        "person_weight_share": 0.0024099289070972406,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "AL": {
+        "sample_households": 45,
+        "person_weight_share": 0.013977587661163996,
+        "mean_ratio_person_weighted": 1.5957262137432002,
+        "se": 0.06329664603919212
+      },
+      "AR": {
+        "sample_households": 26,
+        "person_weight_share": 0.010483190745872997,
+        "mean_ratio_person_weighted": 1.7015642920527008,
+        "se": 0.10296808872501992
+      },
+      "AZ": {
+        "sample_households": 66,
+        "person_weight_share": 0.02060489215568141,
+        "mean_ratio_person_weighted": 2.0626124751286725,
+        "se": 0.05337532443895572
+      },
+      "CA": {
+        "sample_households": 333,
+        "person_weight_share": 0.1177250271117002,
+        "mean_ratio_person_weighted": 2.530229342894916,
+        "se": 0.035272627669028125
+      },
+      "CO": {
+        "sample_households": 51,
+        "person_weight_share": 0.014700566333293167,
+        "mean_ratio_person_weighted": 2.0880872596253788,
+        "se": 0.06577219532994949
+      },
+      "CT": {
+        "sample_households": 33,
+        "person_weight_share": 0.011567658754066755,
+        "mean_ratio_person_weighted": 2.2166822535266704,
+        "se": 0.11177272862512262
+      },
+      "DC": {
+        "sample_households": 7,
+        "person_weight_share": 0.0018074466803229305,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "DE": {
+        "sample_households": 10,
+        "person_weight_share": 0.003976382696710447,
+        "mean_ratio_person_weighted": 1.8968704722786751,
+        "se": 0.09431265117927333
+      },
+      "FL": {
+        "sample_households": 216,
+        "person_weight_share": 0.07000843475117484,
+        "mean_ratio_person_weighted": 2.1728724480390285,
+        "se": 0.03762945282115492
+      },
+      "GA": {
+        "sample_households": 96,
+        "person_weight_share": 0.031088082901554404,
+        "mean_ratio_person_weighted": 1.9996882890653018,
+        "se": 0.06059563254053109
+      },
+      "HI": {
+        "sample_households": 11,
+        "person_weight_share": 0.004578864923484758,
+        "mean_ratio_person_weighted": 2.024927304189053,
+        "se": 0.0711684719555032
+      },
+      "IA": {
+        "sample_households": 28,
+        "person_weight_share": 0.009037233401614652,
+        "mean_ratio_person_weighted": 1.4681196857210266,
+        "se": 0.06119471070158288
+      },
+      "ID": {
+        "sample_households": 16,
+        "person_weight_share": 0.0057838293770333775,
+        "mean_ratio_person_weighted": 1.5149761524927392,
+        "se": 0.06089858678894391
+      },
+      "IL": {
+        "sample_households": 116,
+        "person_weight_share": 0.03638992649716833,
+        "mean_ratio_person_weighted": 1.9088056380228364,
+        "se": 0.05617637844578667
+      },
+      "IN": {
+        "sample_households": 60,
+        "person_weight_share": 0.020966381491745994,
+        "mean_ratio_person_weighted": 1.7148211481328106,
+        "se": 0.04692713009918248
+      },
+      "KS": {
+        "sample_households": 27,
+        "person_weight_share": 0.008193758284130619,
+        "mean_ratio_person_weighted": 1.5303425731411582,
+        "se": 0.08957742931026899
+      },
+      "KY": {
+        "sample_households": 41,
+        "person_weight_share": 0.014098084106518858,
+        "mean_ratio_person_weighted": 1.596389344244185,
+        "se": 0.06914659025508328
+      },
+      "LA": {
+        "sample_households": 42,
+        "person_weight_share": 0.013375105434389686,
+        "mean_ratio_person_weighted": 1.8112494179507401,
+        "se": 0.06741779515444975
+      },
+      "MA": {
+        "sample_households": 65,
+        "person_weight_share": 0.01952042414748765,
+        "mean_ratio_person_weighted": 2.340944519188695,
+        "se": 0.06675775774587232
+      },
+      "MD": {
+        "sample_households": 55,
+        "person_weight_share": 0.019761417038197372,
+        "mean_ratio_person_weighted": 2.0589139369440455,
+        "se": 0.060319509148299956
+      },
+      "ME": {
+        "sample_households": 13,
+        "person_weight_share": 0.003976382696710447,
+        "mean_ratio_person_weighted": 2.0270306889671326,
+        "se": 0.1639096767530645
+      },
+      "MI": {
+        "sample_households": 92,
+        "person_weight_share": 0.029521629111941197,
+        "mean_ratio_person_weighted": 1.6299105031099643,
+        "se": 0.040539047634270464
+      },
+      "MN": {
+        "sample_households": 54,
+        "person_weight_share": 0.016869502349680685,
+        "mean_ratio_person_weighted": 1.7834701615696313,
+        "se": 0.07891690347840223
+      },
+      "MO": {
+        "sample_households": 54,
+        "person_weight_share": 0.015905530786841787,
+        "mean_ratio_person_weighted": 1.683884812280276,
+        "se": 0.05672303214027215
+      },
+      "MS": {
+        "sample_households": 27,
+        "person_weight_share": 0.009639715628388962,
+        "mean_ratio_person_weighted": 1.6878748282219505,
+        "se": 0.06847154557988391
+      },
+      "MT": {
+        "sample_households": 10,
+        "person_weight_share": 0.003012411133871551,
+        "mean_ratio_person_weighted": 2.09883739696423,
+        "se": 0.119997881021033
+      },
+      "NC": {
+        "sample_households": 99,
+        "person_weight_share": 0.03265453669116761,
+        "mean_ratio_person_weighted": 1.8224417091189375,
+        "se": 0.051864334032358884
+      },
+      "ND": {
+        "sample_households": 7,
+        "person_weight_share": 0.0020484395710326547,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "NE": {
+        "sample_households": 16,
+        "person_weight_share": 0.005301843595613929,
+        "mean_ratio_person_weighted": 1.687508661206402,
+        "se": 0.11499665884638334
+      },
+      "NH": {
+        "sample_households": 13,
+        "person_weight_share": 0.0051813471502590676,
+        "mean_ratio_person_weighted": 1.9961050066023778,
+        "se": 0.06239490359261041
+      },
+      "NJ": {
+        "sample_households": 84,
+        "person_weight_share": 0.028919146885166887,
+        "mean_ratio_person_weighted": 2.3071481094441437,
+        "se": 0.06751903797319847
+      },
+      "NM": {
+        "sample_households": 20,
+        "person_weight_share": 0.006386311603807687,
+        "mean_ratio_person_weighted": 1.8761606328506586,
+        "se": 0.07339842384662047
+      },
+      "NV": {
+        "sample_households": 28,
+        "person_weight_share": 0.010001204964453548,
+        "mean_ratio_person_weighted": 2.0221340247034907,
+        "se": 0.0841806933601547
+      },
+      "NY": {
+        "sample_households": 184,
+        "person_weight_share": 0.05904325822388239,
+        "mean_ratio_person_weighted": 2.3952064683439644,
+        "se": 0.05273653611877122
+      },
+      "OH": {
+        "sample_households": 108,
+        "person_weight_share": 0.03651042294252319,
+        "mean_ratio_person_weighted": 1.658453231652072,
+        "se": 0.044856413308162986
+      },
+      "OK": {
+        "sample_households": 37,
+        "person_weight_share": 0.011326665863357031,
+        "mean_ratio_person_weighted": 1.8857842204038209,
+        "se": 0.07040160223463522
+      },
+      "OR": {
+        "sample_households": 38,
+        "person_weight_share": 0.01072418363658272,
+        "mean_ratio_person_weighted": 1.904664667364917,
+        "se": 0.06793929265007649
+      },
+      "PA": {
+        "sample_households": 121,
+        "person_weight_share": 0.040486805639233646,
+        "mean_ratio_person_weighted": 1.762564935527463,
+        "se": 0.043922175583130475
+      },
+      "RI": {
+        "sample_households": 11,
+        "person_weight_share": 0.003494396915290999,
+        "mean_ratio_person_weighted": 2.186559759490079,
+        "se": 0.1789105944861661
+      },
+      "SC": {
+        "sample_households": 50,
+        "person_weight_share": 0.015303048560067478,
+        "mean_ratio_person_weighted": 1.7669926223611974,
+        "se": 0.06330131228393061
+      },
+      "SD": {
+        "sample_households": 8,
+        "person_weight_share": 0.002530425352452103,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "TN": {
+        "sample_households": 63,
+        "person_weight_share": 0.022894324617423786,
+        "mean_ratio_person_weighted": 1.8471069780740101,
+        "se": 0.07221822158088034
+      },
+      "TX": {
+        "sample_households": 258,
+        "person_weight_share": 0.09278226292324376,
+        "mean_ratio_person_weighted": 1.9769560152414314,
+        "se": 0.02978654724503691
+      },
+      "UT": {
+        "sample_households": 27,
+        "person_weight_share": 0.009880708519098686,
+        "mean_ratio_person_weighted": 1.6639211208833309,
+        "se": 0.07662807622523225
+      },
+      "VA": {
+        "sample_households": 74,
+        "person_weight_share": 0.025424749969875888,
+        "mean_ratio_person_weighted": 1.9698834204285223,
+        "se": 0.05258790338353007
+      },
+      "VT": {
+        "sample_households": 7,
+        "person_weight_share": 0.0016869502349680684,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      },
+      "WA": {
+        "sample_households": 68,
+        "person_weight_share": 0.023496806844198095,
+        "mean_ratio_person_weighted": 2.1103043176864302,
+        "se": 0.07057326252977024
+      },
+      "WI": {
+        "sample_households": 57,
+        "person_weight_share": 0.018074466803229303,
+        "mean_ratio_person_weighted": 1.760856704431956,
+        "se": 0.0635424078792404
+      },
+      "WV": {
+        "sample_households": 15,
+        "person_weight_share": 0.0051813471502590676,
+        "mean_ratio_person_weighted": 1.7135325003569093,
+        "se": 0.19248187832739225
+      },
+      "WY": {
+        "sample_households": 6,
+        "person_weight_share": 0.0016869502349680684,
+        "mean_ratio_person_weighted": null,
+        "se": null
+      }
+    },
+    "state_spread": {
+      "states_shown": 45,
+      "states_pooled": 6,
+      "pooled_sample_households": 41,
+      "pooled_mean_ratio_person_weighted": 1.7468819808803215,
+      "p10_across_states_person_weighted": 1.6583803122725849,
+      "p90_across_states_person_weighted": 2.4692435510220734,
+      "min": 1.4681196857210266,
+      "min_state": "IA",
+      "max": 2.530229342894916,
+      "max_state": "CA"
+    }
+  },
+  "lookups": {
+    "child_care_members_on_state_price": 0.013636363670229912,
+    "child_care_members_on_national_price": 0.020454544574022293,
+    "medicare_members_on_state_ma_pd_price": 0.013314645737409592,
+    "medicare_members_with_no_ma_pd_price": 0.001401541638188064,
+    "non_esi_members_with_zero_benchmark_premium": 0.0
+  },
+  "reach": {
+    "flat_vs_parametric": {
+      "snap": {
+        "label": "SNAP",
+        "unit": "dollars",
+        "a_total": 121876385642.52974,
+        "b_total": 121532609796.78197,
+        "b_minus_a": -343775845.74777174,
+        "b_minus_a_se": 238480275.35950044,
+        "households_differing": 2
+      },
+      "wic": {
+        "label": "WIC",
+        "unit": "dollars",
+        "a_total": 12553210096.947285,
+        "b_total": 12553210096.947285,
+        "b_minus_a": 0.0,
+        "b_minus_a_se": 0.0,
+        "households_differing": 0
+      },
+      "tanf": {
+        "label": "TANF",
+        "unit": "dollars",
+        "a_total": 4445701795.757958,
+        "b_total": 5592808849.289208,
+        "b_minus_a": 1147107053.53125,
+        "b_minus_a_se": 795653023.3891232,
+        "households_differing": 2
+      },
+      "aca_ptc": {
+        "label": "ACA premium tax credit",
+        "unit": "dollars",
+        "a_total": 154204357342.6095,
+        "b_total": 154204357342.6095,
+        "b_minus_a": 0.0,
+        "b_minus_a_se": 0.0,
+        "households_differing": 0
+      },
+      "msp": {
+        "label": "Medicare Savings Programs",
+        "unit": "dollars",
+        "a_total": 37896417692.66761,
+        "b_total": 37896417692.66761,
+        "b_minus_a": 0.0,
+        "b_minus_a_se": 0.0,
+        "households_differing": 0
+      },
+      "school_meal_net_subsidy": {
+        "label": "School meals",
+        "unit": "dollars",
+        "a_total": 53619637706.59771,
+        "b_total": 53619637706.59771,
+        "b_minus_a": 0.0,
+        "b_minus_a_se": 0.0,
+        "households_differing": 0
+      },
+      "child_care_subsidies": {
+        "label": "Child care subsidies",
+        "unit": "dollars",
+        "a_total": 2844442463.112,
+        "b_total": 3163910894.03295,
+        "b_minus_a": 319468430.92094994,
+        "b_minus_a_se": 348049069.07642543,
+        "households_differing": 1
+      },
+      "household_state_benefits": {
+        "label": "State benefits",
+        "unit": "dollars",
+        "a_total": 11348422143.90045,
+        "b_total": 11667890574.8214,
+        "b_minus_a": 319468430.92094994,
+        "b_minus_a_se": 348049069.07642543,
+        "households_differing": 1
+      },
+      "state_income_tax": {
+        "label": "State income tax",
+        "unit": "dollars",
+        "a_total": 784645599942.2352,
+        "b_total": 783935092071.2795,
+        "b_minus_a": -710507870.9556341,
+        "b_minus_a_se": 200446699.4790178,
+        "households_differing": 15
+      },
+      "is_medicaid_eligible": {
+        "label": "Medicaid-eligible persons",
+        "unit": "persons",
+        "a_total": 117391020.5625,
+        "b_total": 117433430.61328125,
+        "b_minus_a": 42410.05078125,
+        "b_minus_a_se": 43413.88696181191,
+        "households_differing": 1
+      },
+      "is_chip_eligible": {
+        "label": "CHIP-eligible persons",
+        "unit": "persons",
+        "a_total": 3095933.70703125,
+        "b_total": 3095933.70703125,
+        "b_minus_a": 0.0,
+        "b_minus_a_se": 0.0,
+        "households_differing": 0
+      }
+    },
+    "net_income_households_differing_a_vs_b": {
+      "households": 18,
+      "weighted_share": 0.006000000052154064
+    },
+    "net_income_households_differing_baseline_vs_a": {
+      "households": 932,
+      "weighted_share": 0.31066665053367615
+    },
+    "household_line_totals": {
+      "snap": 125383075715.05505,
+      "wic": 13337659847.43546,
+      "tanf": 4490507517.415566,
+      "aca_ptc": 117956367454.52701,
+      "msp": 33352977969.296013,
+      "school_meal_net_subsidy": 51597029647.87537,
+      "child_care_subsidies": 2844442463.112,
+      "household_state_benefits": 11348422143.90045,
+      "state_income_tax": 784630617559.6307,
+      "is_medicaid_eligible": 117475840.6640625,
+      "is_chip_eligible": 3350394.01171875
+    },
+    "baseline_totals": {
+      "snap": 105134511371.0734,
+      "wic": 8205493581.075457,
+      "tanf": 4195631811.4177036,
+      "aca_ptc": 203713511634.14697,
+      "msp": 20548738748.885162,
+      "school_meal_net_subsidy": 39487440915.37021,
+      "child_care_subsidies": 1621703058.279798,
+      "household_state_benefits": 10380819523.41097,
+      "state_income_tax": 785275119619.8154,
+      "is_medicaid_eligible": 65862808.86328125,
+      "is_chip_eligible": 5216436.24609375
+    }
+  },
+  "generated_utc": "2026-12-01T20:01Z",
+  "provenance": {
+    "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
+    "git_commit": "4010b7f9aad1cb187e3183b98d9236bb67889270",
+    "git_dirty": false,
+    "policyengine_us": "2.2.2"
+  },
+  "run": {
+    "seconds": 311.96504306793213,
+    "peak_rss_gb": 8.654635008
+  }
+}

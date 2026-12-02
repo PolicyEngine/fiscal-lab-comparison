@@ -32,38 +32,47 @@
     "by_size": {
       "1": {
         "units": 618,
+        "sample_households": 517,
         "mean_ratio_unit_weighted": 2.081482525584961
       },
       "2": {
         "units": 1197,
+        "sample_households": 1195,
         "mean_ratio_unit_weighted": 1.8775376570612046
       },
       "3": {
         "units": 548,
+        "sample_households": 547,
         "mean_ratio_unit_weighted": 2.115506115012343
       },
       "4": {
         "units": 451,
+        "sample_households": 451,
         "mean_ratio_unit_weighted": 1.9335359686108444
       },
       "5": {
         "units": 205,
+        "sample_households": 205,
         "mean_ratio_unit_weighted": 2.034933114691303
       },
       "6": {
         "units": 73,
+        "sample_households": 73,
         "mean_ratio_unit_weighted": 1.9424023627268658
       },
       "7": {
         "units": 23,
+        "sample_households": 23,
         "mean_ratio_unit_weighted": 1.821043640509046
       },
       "8": {
         "units": 13,
+        "sample_households": 13,
         "mean_ratio_unit_weighted": 1.7766009279119954
       },
       "9+": {
         "units": 11,
+        "sample_households": 11,
         "mean_ratio_unit_weighted": 1.7632881642845473
       }
     },
@@ -396,7 +405,17 @@
       "min": 1.4594785352145452,
       "min_state": "IA",
       "max": 2.4470387522904944,
-      "max_state": "CA"
+      "max_state": "CA",
+      "lowest": [
+        "IA",
+        "ID",
+        "KS"
+      ],
+      "highest": [
+        "CA",
+        "NY",
+        "MA"
+      ]
     }
   },
   "tax_unit": {
@@ -418,38 +437,47 @@
     "by_size": {
       "1": {
         "units": 1617,
+        "sample_households": 1151,
         "mean_ratio_unit_weighted": 2.0677975984605372
       },
       "2": {
         "units": 1373,
+        "sample_households": 1325,
         "mean_ratio_unit_weighted": 1.9164764488010564
       },
       "3": {
         "units": 501,
+        "sample_households": 499,
         "mean_ratio_unit_weighted": 2.1660880344201545
       },
       "4": {
         "units": 345,
+        "sample_households": 345,
         "mean_ratio_unit_weighted": 1.966562253057575
       },
       "5": {
         "units": 133,
+        "sample_households": 133,
         "mean_ratio_unit_weighted": 2.064622404638379
       },
       "6": {
         "units": 37,
+        "sample_households": 37,
         "mean_ratio_unit_weighted": 1.885589052667229
       },
       "7": {
         "units": 9,
+        "sample_households": 9,
         "mean_ratio_unit_weighted": null
       },
       "8": {
         "units": 9,
+        "sample_households": 9,
         "mean_ratio_unit_weighted": null
       },
       "9+": {
         "units": 3,
+        "sample_households": 3,
         "mean_ratio_unit_weighted": null
       }
     },
@@ -771,7 +799,17 @@
       "min": 1.4681196857210266,
       "min_state": "IA",
       "max": 2.530229342894916,
-      "max_state": "CA"
+      "max_state": "CA",
+      "lowest": [
+        "IA",
+        "ID",
+        "KS"
+      ],
+      "highest": [
+        "CA",
+        "NY",
+        "MA"
+      ]
     }
   },
   "lookups": {
@@ -781,106 +819,231 @@
     "medicare_members_with_no_ma_pd_price": 0.001401541638188064,
     "non_esi_members_with_zero_benchmark_premium": 0.0
   },
+  "line_parameters": {
+    "other_basic_goods_factor": 1.2,
+    "member_cap": 6
+  },
   "reach": {
-    "flat_vs_parametric": {
+    "programs": {
       "snap": {
         "label": "SNAP",
         "unit": "dollars",
-        "a_total": 121876385642.52974,
-        "b_total": 121532609796.78197,
+        "totals": {
+          "baseline": 105134511371.0734,
+          "flat": 121876385642.52974,
+          "parametric": null,
+          "household_line": 124921745775.5765
+        },
         "b_minus_a": null,
         "b_minus_a_se": null,
-        "households_differing": 2
+        "households_differing": {
+          "baseline_vs_flat": 652,
+          "baseline_vs_parametric": 652,
+          "baseline_vs_household_line": 617,
+          "flat_vs_parametric": 2,
+          "flat_vs_household_line": 470,
+          "parametric_vs_household_line": 470
+        }
       },
       "wic": {
         "label": "WIC",
         "unit": "dollars",
-        "a_total": 12553210096.947285,
-        "b_total": 12553210096.947285,
+        "totals": {
+          "baseline": 8205493581.075457,
+          "flat": 12553210096.947285,
+          "parametric": 12553210096.947285,
+          "household_line": 13291759162.668661
+        },
         "b_minus_a": 0.0,
-        "b_minus_a_se": 0.0,
-        "households_differing": 0
+        "b_minus_a_se": null,
+        "households_differing": {
+          "baseline_vs_flat": 62,
+          "baseline_vs_parametric": 62,
+          "baseline_vs_household_line": 74,
+          "flat_vs_parametric": 0,
+          "flat_vs_household_line": 22,
+          "parametric_vs_household_line": 22
+        }
       },
       "tanf": {
         "label": "TANF",
         "unit": "dollars",
-        "a_total": 4445701795.757958,
-        "b_total": 5592808849.289208,
+        "totals": {
+          "baseline": 4195631811.4177036,
+          "flat": null,
+          "parametric": null,
+          "household_line": null
+        },
         "b_minus_a": null,
         "b_minus_a_se": null,
-        "households_differing": 2
+        "households_differing": {
+          "baseline_vs_flat": 1,
+          "baseline_vs_parametric": 3,
+          "baseline_vs_household_line": 1,
+          "flat_vs_parametric": 2,
+          "flat_vs_household_line": 1,
+          "parametric_vs_household_line": 3
+        }
       },
       "aca_ptc": {
         "label": "ACA premium tax credit",
         "unit": "dollars",
-        "a_total": 154204357342.6095,
-        "b_total": 154204357342.6095,
+        "totals": {
+          "baseline": 203713511634.14697,
+          "flat": 154204357342.6095,
+          "parametric": 154204357342.6095,
+          "household_line": 117956367454.52701
+        },
         "b_minus_a": 0.0,
-        "b_minus_a_se": 0.0,
-        "households_differing": 0
+        "b_minus_a_se": null,
+        "households_differing": {
+          "baseline_vs_flat": 544,
+          "baseline_vs_parametric": 544,
+          "baseline_vs_household_line": 550,
+          "flat_vs_parametric": 0,
+          "flat_vs_household_line": 346,
+          "parametric_vs_household_line": 346
+        }
       },
       "msp": {
         "label": "Medicare Savings Programs",
         "unit": "dollars",
-        "a_total": 37896417692.66761,
-        "b_total": 37896417692.66761,
+        "totals": {
+          "baseline": 20548738748.885162,
+          "flat": 37896417692.66761,
+          "parametric": 37896417692.66761,
+          "household_line": 33352977969.296013
+        },
         "b_minus_a": 0.0,
-        "b_minus_a_se": 0.0,
-        "households_differing": 0
+        "b_minus_a_se": null,
+        "households_differing": {
+          "baseline_vs_flat": 115,
+          "baseline_vs_parametric": 115,
+          "baseline_vs_household_line": 90,
+          "flat_vs_parametric": 0,
+          "flat_vs_household_line": 47,
+          "parametric_vs_household_line": 47
+        }
       },
       "school_meal_net_subsidy": {
         "label": "School meals",
         "unit": "dollars",
-        "a_total": 53619637706.59771,
-        "b_total": 53619637706.59771,
+        "totals": {
+          "baseline": 39487440915.37021,
+          "flat": 53619637706.59771,
+          "parametric": 53619637706.59771,
+          "household_line": 51590928792.26461
+        },
         "b_minus_a": 0.0,
-        "b_minus_a_se": 0.0,
-        "households_differing": 0
+        "b_minus_a_se": null,
+        "households_differing": {
+          "baseline_vs_flat": 205,
+          "baseline_vs_parametric": 205,
+          "baseline_vs_household_line": 178,
+          "flat_vs_parametric": 0,
+          "flat_vs_household_line": 99,
+          "parametric_vs_household_line": 99
+        }
       },
       "child_care_subsidies": {
         "label": "Child care subsidies",
         "unit": "dollars",
-        "a_total": 2844442463.112,
-        "b_total": 3163910894.03295,
+        "totals": {
+          "baseline": 1621703058.279798,
+          "flat": null,
+          "parametric": null,
+          "household_line": null
+        },
         "b_minus_a": null,
         "b_minus_a_se": null,
-        "households_differing": 1
+        "households_differing": {
+          "baseline_vs_flat": 4,
+          "baseline_vs_parametric": 5,
+          "baseline_vs_household_line": 4,
+          "flat_vs_parametric": 1,
+          "flat_vs_household_line": 0,
+          "parametric_vs_household_line": 1
+        }
       },
       "household_state_benefits": {
         "label": "State benefits",
         "unit": "dollars",
-        "a_total": 11348422143.90045,
-        "b_total": 11667890574.8214,
+        "totals": {
+          "baseline": 10380819523.41097,
+          "flat": null,
+          "parametric": null,
+          "household_line": null
+        },
         "b_minus_a": null,
         "b_minus_a_se": null,
-        "households_differing": 1
+        "households_differing": {
+          "baseline_vs_flat": 2,
+          "baseline_vs_parametric": 3,
+          "baseline_vs_household_line": 2,
+          "flat_vs_parametric": 1,
+          "flat_vs_household_line": 0,
+          "parametric_vs_household_line": 1
+        }
       },
       "state_income_tax": {
         "label": "State income tax",
         "unit": "dollars",
-        "a_total": 784645599942.2352,
-        "b_total": 783935092071.2795,
+        "totals": {
+          "baseline": 785275119619.8154,
+          "flat": 784645599942.2352,
+          "parametric": 783935092071.2795,
+          "household_line": null
+        },
         "b_minus_a": -710507870.9556341,
         "b_minus_a_se": 200446699.4790178,
-        "households_differing": 15
+        "households_differing": {
+          "baseline_vs_flat": 24,
+          "baseline_vs_parametric": 39,
+          "baseline_vs_household_line": 22,
+          "flat_vs_parametric": 15,
+          "flat_vs_household_line": 8,
+          "parametric_vs_household_line": 23
+        }
       },
       "is_medicaid_eligible": {
         "label": "Medicaid-eligible persons",
         "unit": "persons",
-        "a_total": 117391020.5625,
-        "b_total": 117433430.61328125,
+        "totals": {
+          "baseline": 65862808.86328125,
+          "flat": 117391020.5625,
+          "parametric": null,
+          "household_line": 117475840.6640625
+        },
         "b_minus_a": null,
         "b_minus_a_se": null,
-        "households_differing": 1
+        "households_differing": {
+          "baseline_vs_flat": 665,
+          "baseline_vs_parametric": 665,
+          "baseline_vs_household_line": 652,
+          "flat_vs_parametric": 1,
+          "flat_vs_household_line": 289,
+          "parametric_vs_household_line": 289
+        }
       },
       "is_chip_eligible": {
         "label": "CHIP-eligible persons",
         "unit": "persons",
-        "a_total": 3095933.70703125,
-        "b_total": 3095933.70703125,
+        "totals": {
+          "baseline": 5216436.24609375,
+          "flat": 3095933.70703125,
+          "parametric": 3095933.70703125,
+          "household_line": 3350394.01171875
+        },
         "b_minus_a": 0.0,
-        "b_minus_a_se": 0.0,
-        "households_differing": 0
+        "b_minus_a_se": null,
+        "households_differing": {
+          "baseline_vs_flat": 93,
+          "baseline_vs_parametric": 93,
+          "baseline_vs_household_line": 98,
+          "flat_vs_parametric": 0,
+          "flat_vs_household_line": 36,
+          "parametric_vs_household_line": 36
+        }
       }
     },
     "net_income_households_differing_a_vs_b": {
@@ -890,43 +1053,17 @@
     "net_income_households_differing_baseline_vs_a": {
       "households": 932,
       "weighted_share": 0.31066665053367615
-    },
-    "household_line_totals": {
-      "snap": 125383075715.05505,
-      "wic": 13337659847.43546,
-      "tanf": 4490507517.415566,
-      "aca_ptc": 117956367454.52701,
-      "msp": 33352977969.296013,
-      "school_meal_net_subsidy": 51597029647.87537,
-      "child_care_subsidies": 2844442463.112,
-      "household_state_benefits": 11348422143.90045,
-      "state_income_tax": 784630617559.6307,
-      "is_medicaid_eligible": 117475840.6640625,
-      "is_chip_eligible": 3350394.01171875
-    },
-    "baseline_totals": {
-      "snap": 105134511371.0734,
-      "wic": 8205493581.075457,
-      "tanf": 4195631811.4177036,
-      "aca_ptc": 203713511634.14697,
-      "msp": 20548738748.885162,
-      "school_meal_net_subsidy": 39487440915.37021,
-      "child_care_subsidies": 1621703058.279798,
-      "household_state_benefits": 10380819523.41097,
-      "state_income_tax": 785275119619.8154,
-      "is_medicaid_eligible": 65862808.86328125,
-      "is_chip_eligible": 5216436.24609375
     }
   },
-  "generated_utc": "2026-12-01T20:22Z",
+  "generated_utc": "2026-12-02T04:14Z",
   "provenance": {
     "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
-    "git_commit": "a8ac69cbb39d412e89296d2a5eedc48539d05f1d",
+    "git_commit": "6d5ffb4c934f0ae235d65c6eb294a852299c40e0",
     "git_dirty": false,
     "policyengine_us": "2.2.2"
   },
   "run": {
-    "seconds": 267.0194659233093,
-    "peak_rss_gb": 8.919826432
+    "seconds": 369.84972500801086,
+    "peak_rss_gb": 8.287789056
   }
 }

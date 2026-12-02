@@ -677,6 +677,22 @@ def _replay_with_line(base, members_for):
     return formula
 
 
+def _snap_unit_members(spm_unit, period, parameters, when):
+    """Member totals over the SNAP unit: the SPM unit's members less those
+    ``is_snap_excluded_member`` drops in ``period``, the members
+    ``snap_unit_size`` counts. Costs are priced in the year of ``when``."""
+    year_period = make_period(str(_year_of(when)))
+    cap = parameters(year_period).gov.contrib.hr1428_line.member_cap
+    included = ~spm_unit.members("is_snap_excluded_member", period)
+
+    def members(component):
+        cost = spm_unit.sum(spm_unit.members(f"hr1428_{component}_cost", year_period) * included)
+        count = spm_unit.sum(spm_unit.members(f"hr1428_{component}_member", year_period) * included)
+        return where(count > cap, cost * cap / max_(count, 1), cost)
+
+    return members
+
+
 def _snap_year(period) -> int:
     """The calendar year whose guideline SNAP and TANF read: October 1 rule."""
     return period.start.year if period.start.month >= 10 else period.start.year - 1
@@ -708,7 +724,7 @@ def _tax_unit_fpg(tax_unit, period, parameters):
     )
 
 
-def _snap_line_monthly(spm_unit, period, parameters, size) -> np.ndarray:
+def _snap_line_monthly(spm_unit, period, parameters, size, members) -> np.ndarray:
     year = _snap_year(period)
     return (
         program_line(
@@ -717,16 +733,26 @@ def _snap_line_monthly(spm_unit, period, parameters, size) -> np.ndarray:
             spm_unit.household("county_fips", period.this_year),
             spm_unit.household("state_group_str", period.this_year),
             size,
-            _members_of(spm_unit, "spm_unit", year),
+            members(year),
         )
         / MONTHS_IN_YEAR
+    )
+
+
+def _snap_unit_line_monthly(spm_unit, period, parameters, size) -> np.ndarray:
+    return _snap_line_monthly(
+        spm_unit,
+        period,
+        parameters,
+        size,
+        lambda year: _snap_unit_members(spm_unit, period, parameters, year),
     )
 
 
 def _snap_fpg(spm_unit, period, parameters):
     if not in_effect(parameters, _snap_year(period)):
         return _base_snap_fpg.formula(spm_unit, period, parameters)
-    return _snap_line_monthly(spm_unit, period, parameters, spm_unit("snap_unit_size", period))
+    return _snap_unit_line_monthly(spm_unit, period, parameters, spm_unit("snap_unit_size", period))
 
 
 def _snap_standard_deduction(spm_unit, period, parameters):
@@ -734,7 +760,7 @@ def _snap_standard_deduction(spm_unit, period, parameters):
     if not in_effect(parameters, _snap_year(period)):
         return base
     size = clip(spm_unit("snap_unit_size", period), 1, SNAP_STD_DEDUCTION_MAX_SIZE)
-    line = _snap_line_monthly(spm_unit, period, parameters, size)
+    line = _snap_unit_line_monthly(spm_unit, period, parameters, size)
     return max_(base, SNAP_STD_DEDUCTION_SHARE * line)
 
 
@@ -742,7 +768,11 @@ def _tanf_fpg(spm_unit, period, parameters):
     if not in_effect(parameters, _snap_year(period)):
         return _base_tanf_fpg.formula(spm_unit, period, parameters)
     return _snap_line_monthly(
-        spm_unit, period, parameters, spm_unit("spm_unit_size", period.this_year)
+        spm_unit,
+        period,
+        parameters,
+        spm_unit("spm_unit_size", period.this_year),
+        lambda year: _members_of(spm_unit, "spm_unit", year),
     )
 
 
@@ -764,7 +794,7 @@ def _tanf_non_cash_fpg(spm_unit, period, parameters):
                 county,
                 state_group,
                 size,
-                _members_of(spm_unit, "spm_unit", guideline_year),
+                _snap_unit_members(spm_unit, period, parameters, guideline_year),
             )
             / MONTHS_IN_YEAR
         )

@@ -379,6 +379,44 @@ def test_snap_uses_the_household_line(systems):
     assert deduction == pytest.approx(0.0831 * line_2030 / 12, rel=1e-6)
 
 
+
+def test_snap_unit_line_prices_only_snap_unit_members(systems):
+    # An undocumented adult is outside the SNAP unit: snap_unit_size leaves
+    # them out, so their benchmark premium must not enter the SNAP line.
+    people = {
+        "parent": {"age": 30, "employment_income": 20_000},
+        "partner": {"age": 40, "immigration_status": "UNDOCUMENTED"},
+        "baby": {"age": 1},
+    }
+    system = systems()
+    sim = run(system, situation(people, marital=[["parent", "partner"], ["baby"]]))
+    month = "2031-01"  # October 1 rule: the 2030 line
+    excluded = sim.calculate("is_snap_excluded_member", month).astype(bool)
+    assert list(excluded) == [False, True, False]
+    assert int(sim.calculate("snap_unit_size", month)[0]) == 2
+
+    def totals(mask):
+        return {
+            c: float(np.sum(sim.calculate(f"hr1428_{c}_cost", "2030")[mask])) for c in hr.MEMBER_COMPONENTS
+        }
+
+    def line(mask):
+        own = totals(mask)
+        return hr.program_line(
+            system.parameters, 2030, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([2]),
+            lambda c: np.array([own[c]]),
+        )[0]
+
+    snap_unit, everyone = line(~excluded), line(np.ones(3, dtype=bool))
+    assert totals(excluded)["non_esi"] > 0  # the excluded adult has a premium to leave out
+    assert snap_unit < everyone
+    assert float(sim.calculate("snap_fpg", month)[0]) == pytest.approx(snap_unit / 12, rel=1e-6)
+    assert float(sim.calculate("tanf_non_cash_fpg", month)[0]) == pytest.approx(snap_unit / 12, rel=1e-6)
+    # TANF keeps the whole SPM unit, as policyengine-us sizes it.
+    assert float(sim.calculate("tanf_fpg", month)[0]) == pytest.approx(
+        float(sim.calculate("spm_unit_fpg", "2030")[0]) / 12, rel=1e-6
+    )
+
 def test_each_component_grows_from_2030_to_2031(systems):
     sim = run(systems(), situation(FAMILY, marital=[["worker", "partner"], ["baby"], ["grandparent"]]))
     for component in hr.COMPONENTS:

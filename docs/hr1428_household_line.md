@@ -132,7 +132,7 @@ These read `gov.hhs.fpg` directly, or call the `fpg()` helper the Medicaid overr
 | HUD Fair Market Rents | Bundled in policyengine-us | Public domain federal data, as packaged by policyengine-us. |
 | Benchmark (second-lowest silver) premiums by rating area and their uprating | Bundled in policyengine-us | Derived by policyengine-us from KFF's published ZIP and county premiums and KFF's average benchmark premiums, not federal data; cite KFF. Nothing from KFF is redistributed here. |
 | CPI-U (BLS), CMS out-of-pocket spending per person (National Health Expenditure projections), the Medicare Part B premium, ACA age curves, today's HHS guidelines | Bundled in policyengine-us | Public domain federal data, as packaged by policyengine-us. |
-| PolicyEngine Microcosm US 2024 | Not in this repository | PolicyEngine's dataset, used under the terms it is published with; this repository holds none of it and publishes only weighted aggregates of simulations on a sample of it, with no total resting on fewer than 10 sample households. |
+| PolicyEngine Microcosm US 2024 | Not in this repository | A calibrated synthetic dataset PolicyEngine publishes openly under the MIT licence. This repository holds none of it and publishes only weighted aggregates of simulations on a sample of it, with no total resting on fewer than 10 sample households. |
 
 The table-building scripts are in `scripts/hr1428_tables/`; each checks the sha256 of its input against the download log and writes aggregates only. Raw files stay outside the repository.
 

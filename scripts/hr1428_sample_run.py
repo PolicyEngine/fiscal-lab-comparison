@@ -359,12 +359,14 @@ def program_totals(sim, year: int) -> dict[str, np.ndarray]:
     return out
 
 
-# Runs in the order their totals are published; see reach_tables.
+# Runs in the order their totals are published; see reach_tables. A and B
+# come before H because B - A is what the reach check is for; H is shown for
+# scale and is the first to be withheld.
 RUNS = {
     "baseline": "Baseline",
-    "household_line": "H: household line",
     "flat": "A: flat structural",
     "parametric": "B: parametric",
+    "household_line": "H: household line",
 }
 
 
@@ -595,7 +597,7 @@ def markdown(result: dict) -> str:
             "under A. Programs whose benefits do not reach a listed total or net income would not show here. "
             "Each sampled household carries about the same weight, so the gap between two totals in this "
             f"table never rests on fewer than {result['min_cell']} sample households: a total is withheld when "
-            "it differs from a total to its left on fewer, and B - A is shown only when A and B both are. "
+            "it differs from a published total to its left on fewer, and B - A is shown only when A and B both are. "
             "The last column counts the households whose total differs between A and B.",
             "",
             "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
@@ -675,7 +677,7 @@ def main() -> None:
         sim = microsim(dataset, Reform.from_dict(hr1428_poverty_line(FLAT_FACTOR), country_id="us"))
         parametric = program_totals(sim, args.year)
 
-        runs = {"baseline": baseline, "household_line": household_line, "flat": flat, "parametric": parametric}
+        runs = {"baseline": baseline, "flat": flat, "parametric": parametric, "household_line": household_line}
         assert list(runs) == list(RUNS)
         result["reach"] = {
             "programs": reach_tables(runs, args.bootstrap, args.min_cell),

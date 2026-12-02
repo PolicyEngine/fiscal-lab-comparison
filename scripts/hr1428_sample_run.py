@@ -20,13 +20,17 @@ computes for ``--year``:
    parameter x 1.97). The two differ only through guideline readers the
    structural reform leaves alone. Medicaid and CHIP appear as eligible-person
    counts, never dollars. The baseline and the household line are reported
-   beside them. A B - A difference that rests on fewer than ``--min-cell``
-   sample households is suppressed: every sampled household carries about the
-   same weight, so it would publish one household's simulated amount. Only the
-   count of households is written.
+   beside them. Every sampled household carries about the same weight, so the
+   gap between any two published totals must not rest on fewer than
+   ``--min-cell`` sample households: totals are published run by run, and a
+   run's total for a program is withheld when it differs from an
+   already-published run's total on between 1 and ``--min-cell`` - 1 sample
+   households. B - A is shown only when both totals are. Counts of differing
+   households are always written.
 
-Every number written is a weighted aggregate or a count, and no cell rests on
-fewer than ``--min-cell`` sample households except a count of households.
+Every number written is a weighted aggregate or a count, and no published
+figure, nor the gap between two published totals, rests on fewer than
+``--min-cell`` sample households, except a count of households.
 Nothing record-level is written to disk; the run log gets, for each program,
 how many differing households fall in each State, so an attribution can be
 checked by hand. Run from the repository root:
@@ -352,33 +356,62 @@ def program_totals(sim, year: int) -> dict[str, np.ndarray]:
     return out
 
 
-def compare_totals(a: dict, b: dict, reps: int, min_cell: int) -> dict:
-    """Weighted totals under a and b, their difference, and its bootstrap SE.
+# Runs in the order their totals are published; see reach_tables.
+RUNS = {
+    "baseline": "Baseline",
+    "household_line": "H: household line",
+    "flat": "A: flat structural",
+    "parametric": "B: parametric",
+}
 
-    The difference and its SE are suppressed (None) when fewer than
-    ``min_cell`` sample households differ; the count is kept."""
-    assert np.array_equal(a["_household"], b["_household"])
-    w, hh = a["_weight"], a["_household"]
+
+def small_gap(n: int, min_cell: int) -> bool:
+    return 0 < n < min_cell
+
+
+def reach_tables(runs: dict[str, dict], reps: int, min_cell: int) -> dict:
+    """Program totals under each run, and B - A with its bootstrap SE.
+
+    Totals are published run by run in the order of ``runs``. A run's total
+    for a program is withheld (None) when it differs from an already-published
+    run's total on between 1 and ``min_cell`` - 1 sample households: every
+    sampled household carries about the same weight, so the gap between the
+    two totals would show those households' amounts. B - A is shown only when
+    both totals are. Counts of differing households are always written."""
+    names = list(runs)
+    first = runs[names[0]]
+    for run in runs.values():
+        assert np.array_equal(run["_household"], first["_household"])
+    w, hh = first["_weight"], first["_household"]
     out = {}
     for name in (*DOLLARS, *COUNTS):
-        diff = b[name] - a[name]
-        differing = np.abs(diff) > 1e-6
-        n = int(differing.sum())
-        shown = n == 0 or n >= min_cell
+        differing = {
+            f"{x}_vs_{y}": int(np.sum(np.abs(runs[y][name] - runs[x][name]) > 1e-6))
+            for i, x in enumerate(names)
+            for y in names[i + 1 :]
+        }
+        published, totals = [], {}
+        for run_name in names:
+            ok = not any(small_gap(differing[f"{p}_vs_{run_name}"], min_cell) for p in published)
+            totals[run_name] = float(np.sum(runs[run_name][name] * w)) if ok else None
+            if ok:
+                published.append(run_name)
+        diff = runs["parametric"][name] - runs["flat"][name]
+        shown = totals["flat"] is not None and totals["parametric"] is not None
         out[name] = {
             "label": DOLLARS.get(name) or COUNTS[name],
             "unit": "dollars" if name in DOLLARS else "persons",
-            "a_total": float(np.sum(a[name] * w)),
-            "b_total": float(np.sum(b[name] * w)),
+            "totals": totals,
             "b_minus_a": float(np.sum(diff * w)) if shown else None,
             "b_minus_a_se": bootstrap_se(lambda d, w, m: np.sum(d * w * m), hh, reps, 4, diff, w)
             if shown
             else None,
-            "households_differing": n,
+            "households_differing": differing,
         }
-        if n:
-            states = pd.Series(a["_state"][differing]).value_counts().to_dict()
-            log(f"reach {name}: {n} households differ (B - A); by State {states}")
+        moved = np.abs(diff) > 1e-6
+        if moved.any():
+            states = pd.Series(first["_state"][moved]).value_counts().to_dict()
+            log(f"reach {name}: {int(moved.sum())} households differ (B - A); by State {states}")
     return out
 
 
@@ -398,9 +431,13 @@ def fmt_total(value: float, unit: str) -> str:
     return f"{value / 1e6:,.2f}M"
 
 
+def total_cell(value, unit: str) -> str:
+    return "withheld" if value is None else fmt_total(value, unit)
+
+
 def diff_cell(v: dict) -> str:
     if v["b_minus_a"] is None:
-        return "suppressed"
+        return "withheld"
     return f"{fmt_total(v['b_minus_a'], v['unit'])} ({fmt_total(v['b_minus_a_se'], v['unit'])})"
 
 
@@ -534,23 +571,21 @@ def markdown(result: dict) -> str:
             f"Across all programs, {net['households']} sample households "
             f"({net['weighted_share']:.2%} of households, weighted) have a different net income under B than "
             "under A. Programs whose benefits do not reach a listed total or net income would not show here. "
-            f"A B - A difference resting on fewer than {result['min_cell']} sample households is suppressed: "
-            "each sampled household carries about the same weight, so it would show one household's amount.",
+            "Each sampled household carries about the same weight, so the gap between two totals in this "
+            f"table never rests on fewer than {result['min_cell']} sample households: a total is withheld when "
+            "it differs from a total to its left on fewer, and B - A is shown only when A and B both are. "
+            "The last column counts the households whose total differs between A and B.",
             "",
             "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
             "year runner's uprated year files, so their levels are not comparable with the full-year outputs.",
             "",
-            "| Program | Baseline | A: flat structural | B: parametric | B - A (SE) | Households differing | H: household line |",
-            "|---|---|---|---|---|---|---|",
+            "| Program | " + " | ".join(RUNS.values()) + " | B - A (SE) | Households differing, A vs B |",
+            "|---|" + "---|" * len(RUNS) + "---|---|",
         ]
-        for name, v in reach["flat_vs_parametric"].items():
-            h = reach["household_line_totals"][name]
-            base = reach["baseline_totals"][name]
+        for name, v in reach["programs"].items():
+            cells = " | ".join(total_cell(v["totals"][run], v["unit"]) for run in RUNS)
             lines.append(
-                f"| {v['label']} | {fmt_total(base, v['unit'])} | {fmt_total(v['a_total'], v['unit'])} "
-                f"| {fmt_total(v['b_total'], v['unit'])} "
-                f"| {diff_cell(v)} "
-                f"| {v['households_differing']} | {fmt_total(h, v['unit'])} |"
+                f"| {v['label']} | {cells} | {diff_cell(v)} | {v['households_differing']['flat_vs_parametric']} |"
             )
     lines += [
         "",
@@ -613,15 +648,12 @@ def main() -> None:
         sim = microsim(dataset, Reform.from_dict(hr1428_poverty_line(FLAT_FACTOR), country_id="us"))
         parametric = program_totals(sim, args.year)
 
-        def totals(run):
-            return {name: float(np.sum(run[name] * run["_weight"])) for name in (*DOLLARS, *COUNTS)}
-
+        runs = {"baseline": baseline, "household_line": household_line, "flat": flat, "parametric": parametric}
+        assert list(runs) == list(RUNS)
         result["reach"] = {
-            "flat_vs_parametric": compare_totals(flat, parametric, args.bootstrap, args.min_cell),
+            "programs": reach_tables(runs, args.bootstrap, args.min_cell),
             "net_income_households_differing_a_vs_b": households_differing(flat, parametric),
             "net_income_households_differing_baseline_vs_a": households_differing(baseline, flat),
-            "household_line_totals": totals(household_line),
-            "baseline_totals": totals(baseline),
         }
     del sim
     gc.collect()

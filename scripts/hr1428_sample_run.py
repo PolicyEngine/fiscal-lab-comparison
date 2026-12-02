@@ -263,8 +263,9 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     out["by_size"] = {
         ("9+" if s == 9 else str(s)): {
             "units": int((sizes == s).sum()),
+            "sample_households": int(frame["household"][sizes == s].nunique()),
             "mean_ratio_unit_weighted": wmean(r[sizes == s], w[sizes == s])
-            if (sizes == s).sum() >= min_cell
+            if frame["household"][sizes == s].nunique() >= min_cell
             else None,
         }
         for s in sorted(np.unique(sizes))
@@ -305,6 +306,8 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         "min_state": min(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
         "max": float(means.max()),
         "max_state": max(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
+        "lowest": sorted(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"])[:3],
+        "highest": sorted(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"])[-3:][::-1],
     }
     return out
 
@@ -404,7 +407,7 @@ def reach_tables(runs: dict[str, dict], reps: int, min_cell: int) -> dict:
             "totals": totals,
             "b_minus_a": float(np.sum(diff * w)) if shown else None,
             "b_minus_a_se": bootstrap_se(lambda d, w, m: np.sum(d * w * m), hh, reps, 4, diff, w)
-            if shown
+            if shown and differing["flat_vs_parametric"]
             else None,
             "households_differing": differing,
         }
@@ -435,9 +438,23 @@ def total_cell(value, unit: str) -> str:
     return "withheld" if value is None else fmt_total(value, unit)
 
 
+def measure_gap(unit: dict) -> float:
+    values = [unit[k] for k in ("mean_ratio_unit_weighted", "mean_ratio_person_weighted", "ratio_of_totals")]
+    return max(values) - min(values)
+
+
+def state_list(unit: dict, states: list[str]) -> str:
+    rows = unit["by_state"]
+    return ", ".join(
+        f"{s} {rows[s]['mean_ratio_person_weighted']:.2f} (SE {rows[s]['se']:.2f})" for s in states
+    )
+
+
 def diff_cell(v: dict) -> str:
     if v["b_minus_a"] is None:
         return "withheld"
+    if v["households_differing"]["flat_vs_parametric"] == 0:
+        return "none (no sampled household differs)"
     return f"{fmt_total(v['b_minus_a'], v['unit'])} ({fmt_total(v['b_minus_a_se'], v['unit'])})"
 
 
@@ -470,8 +487,8 @@ def markdown(result: dict) -> str:
         "",
         f"**Headline: {s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})**, "
         "the mean of each SPM unit's line divided by today's guideline for its size, weighted by SPM units. "
-        "This measure was fixed before any full-sample result was read; the three measures agree "
-        "within 0.01 for SPM units. The line uses an other basic goods factor of "
+        "It is the measure the script logged from its first full-sample run (commit 2182a0b); the three "
+        f"measures below differ by at most {measure_gap(s):.3f} for SPM units. The line uses an other basic goods factor of "
         f"{result['line_parameters']['other_basic_goods_factor']} on (I) and (II); the bill's minimum is 1.2. "
         f"Fiscal Lab's central line is about {FLAT_FACTOR} x the guideline nationally; its 1.54-2.54 is "
         "an uncertainty range (the low and high ends of its basket in each State), not a spread across "
@@ -531,21 +548,22 @@ def markdown(result: dict) -> str:
         "",
         "### By SPM unit size",
         "",
-        "| Size | Units in sample | Mean ratio |",
-        "|---|---|---|",
+        "| Size | Units in sample | Sample households | Mean ratio |",
+        "|---|---|---|---|",
     ]
     for size, v in s["by_size"].items():
-        ratio = "suppressed" if v["mean_ratio_unit_weighted"] is None else f"{v['mean_ratio_unit_weighted']:.2f}"
-        lines.append(f"| {size} | {v['units']:,} | {ratio} |")
+        ratio = "withheld" if v["mean_ratio_unit_weighted"] is None else f"{v['mean_ratio_unit_weighted']:.2f}"
+        lines.append(f"| {size} | {v['units']:,} | {v['sample_households']:,} | {ratio} |")
     sp = s["state_spread"]
     lines += [
         "",
         "## By State (SPM units, person-weighted)",
         "",
-        f"Weighted by population, the middle 80 percent of the {sp['states_shown']} States with at least "
-        f"{result['min_cell']} sample households lie between {sp['p10_across_states_person_weighted']:.2f} "
-        f"and {sp['p90_across_states_person_weighted']:.2f}. The extremes, {sp['min']:.2f} ({sp['min_state']}) "
-        f"and {sp['max']:.2f} ({sp['max_state']}), carry sampling error; see each State's SE. The other "
+        f"Weighting each of the {sp['states_shown']} States with at least {result['min_cell']} sample "
+        "households by population, the 10th and 90th percentiles of State means (interpolated) are "
+        f"{sp['p10_across_states_person_weighted']:.2f} and {sp['p90_across_states_person_weighted']:.2f}. "
+        f"Lowest: {state_list(s, sp['lowest'])}; highest: {state_list(s, sp['highest'])}. "
+        "Neighbouring extremes are often within sampling error of one another. The other "
         f"{sp['states_pooled']} States ({sp['pooled_sample_households']} sample households) are pooled: "
         f"{sp['pooled_mean_ratio_person_weighted']:.2f}.",
         "",

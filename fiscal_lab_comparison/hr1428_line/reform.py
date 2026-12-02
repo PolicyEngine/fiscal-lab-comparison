@@ -22,7 +22,7 @@ Clause (ii) prices each member above 8 at the average incremental cost,
 clause (vi) applies economies-of-scale multipliers, and (E)(ii) floors the
 line at today's guideline adjusted for inflation.
 
-The reform computes that line for every program unit PolicyEngine tests
+The reform computes that line for the main program units PolicyEngine tests
 against the guideline (SPM unit, tax unit, SNAP unit, Medicaid household, the
 1- or 2-person units of the Medicare Savings Programs and the aged and
 disabled Medicaid pathway) and replaces the guideline in the variables listed

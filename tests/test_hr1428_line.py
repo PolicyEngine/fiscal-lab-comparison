@@ -417,6 +417,53 @@ def test_snap_unit_line_prices_only_snap_unit_members(systems):
         float(sim.calculate("spm_unit_fpg", "2030")[0]) / 12, rel=1e-6
     )
 
+
+def test_tanf_non_cash_switches_at_each_state_cutover(systems, baseline_system):
+    # Washington's BBCE limit takes the new year's guideline from April.
+    sit = situation(FAMILY, county="53033", state="WA", marital=[["worker", "partner"], ["baby"], ["grandparent"]])
+    reformed, base = run(systems(), sit), run(baseline_system, sit)
+    assert float(reformed.calculate("tanf_non_cash_fpg", "2030-03")[0]) == pytest.approx(
+        float(base.calculate("tanf_non_cash_fpg", "2030-03")[0])
+    )
+    line_2030 = float(reformed.calculate("spm_unit_fpg", "2030")[0])
+    assert int(reformed.calculate("snap_unit_size", "2030-04")[0]) == 4
+    assert float(reformed.calculate("tanf_non_cash_fpg", "2030-04")[0]) == pytest.approx(line_2030 / 12, rel=1e-6)
+
+
+def test_ten_person_unit_end_to_end(systems):
+    # Two adults and eight school-age children: sizes above 8 add the average
+    # increment of (I) and (II); no child care or Medicare.
+    people = {"a1": {"age": 40, "has_esi": True}, "a2": {"age": 38, "has_esi": True}}
+    people |= {f"k{i}": {"age": 6 + i, "has_esi": True} for i in range(8)}
+    system = systems()
+    sim = run(system, situation(people))
+    y = 2031
+    get = lambda v: float(sim.calculate(v, str(y))[0])  # noqa: E731
+    assert get("spm_unit_size") == 10
+    to_2031 = cpi(system, y) / cpi(system, 2025)
+    s1, s8 = 5_000, 19_000  # hand CE
+    assert get("hr1428_spm_unit_fcti") == pytest.approx((s8 + 2 * (s8 - s1) / 7) * to_2031 * 1.2, rel=1e-6)
+    h1, h8 = la_fmr(1), la_fmr(4)  # sizes 1 and 8 -> 1 and 4 bedrooms
+    housing = (h8 + 2 * (h8 - h1) / 7) * 12 * cpi(system, y) / cpi(system, 2026) * 1.2
+    assert get("hr1428_spm_unit_housing") == pytest.approx(housing, rel=1e-6)
+    # Ten members on employer coverage: capped at 6 x the average cost.
+    health = moop(system, y) / moop(system, 2024)
+    assert get("hr1428_spm_unit_esi") == pytest.approx(6 * 300 * health, rel=1e-6)
+    assert get("hr1428_spm_unit_child_care") == 0
+
+
+def test_alaska_medicare_member_without_ma_pd_price(systems):
+    # No MA-PD price for the county or the State: the premium is $0 and only
+    # the MEPS median remains; the floor is Alaska's guideline.
+    system = systems()
+    sim = run(system, situation({"elder": {"age": 70}}, county="02020", state="AK"))
+    y = 2031
+    health = moop(system, y) / moop(system, 2024)
+    assert float(sim.calculate("hr1428_medicare_cost", str(y))[0]) == pytest.approx(900 * health, rel=1e-6)
+    floor = hr.guideline(system.parameters, y, np.array(["AK"]), np.array([1]))[0]
+    assert float(sim.calculate("spm_unit_fpg", str(y))[0]) >= floor
+    assert float(sim.calculate("hr1428_spm_unit_guideline", str(y))[0]) == pytest.approx(floor)
+
 def test_each_component_grows_from_2030_to_2031(systems):
     sim = run(systems(), situation(FAMILY, marital=[["worker", "partner"], ["baby"], ["grandparent"]]))
     for component in hr.COMPONENTS:
@@ -542,3 +589,43 @@ def test_committed_tables():
     assert (tables.ma_pd_county >= 0).all()
     national = tables.child_care_national
     assert national["study_year"] == 2022 and national["center_infant_weekly"] > 0
+    # (I) never falls with size; the size 5 -> 6 margin is small, so a rebuild
+    # could invert it.
+    assert all(a <= b for a, b in zip(ce, ce[1:])), ce
+    # Fallback coverage the docs describe: Indiana and New Mexico have no NDCP
+    # prices and take the national median; every State row has center prices.
+    assert not {"IN", "NM"} & set(tables.child_care_state.index)
+    center = [c for c in tables.child_care_state.columns if c.startswith("center_")]
+    assert tables.child_care_state[center].notna().all().all()
+    # Alaska has no MA-PD plan with drug coverage in 2027 and gets $0.
+    assert "AK" not in tables.ma_pd_state.index
+
+
+REPLAYED = (
+    "medicaid_income_level",
+    "tax_unit_medicaid_income_level",
+    "medicaid_optional_senior_or_disabled_income_limit",
+    "va_medicaid_lifc_income_limit",
+    "mo_mhf_parent_income_limit",
+    "mo_chip_premium",
+)
+
+
+@pytest.mark.parametrize("name", REPLAYED)
+def test_replayed_formulas_still_call_the_fpg_helper(name):
+    # The swap is a silent no-op if a policyengine-us release stops calling
+    # the module-level fpg() helper.
+    formula = PATCHED[name][0].formula
+    assert "fpg" in formula.__code__.co_names
+    assert callable(formula.__globals__["fpg"])
+
+
+def test_cpi_and_out_of_pocket_index_pinned():
+    # Published values, independent of the code under test: BLS CPI-U annual
+    # averages and the CMS out-of-pocket per-capita series as policyengine-us
+    # stores them.
+    params = CountryTaxBenefitSystem().parameters
+    assert hr.cpi_u_annual(params, 2018) == pytest.approx(251.107, abs=0.01)
+    assert hr.cpi_u_annual(params, 2021) == pytest.approx(270.970, abs=0.01)
+    assert hr.cpi_u_annual(params, 2022) == pytest.approx(292.6, abs=0.1)
+    assert hr.moop_index(params, 2024) == pytest.approx(1619, abs=1)

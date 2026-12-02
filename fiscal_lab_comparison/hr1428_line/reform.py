@@ -12,7 +12,9 @@ household of a given size in a given county:
 (IV)  for up to 6 members enrolled in employer-sponsored coverage, median
       non-premium out-of-pocket costs (MEPS-HC);
 (V)   for up to 6 members not on an employer plan and not eligible for
-      Medicare, a benchmark plan premium plus median out-of-pocket costs;
+      Medicare (the reform's reading of the clause), a benchmark plan
+      premium (the second-lowest silver premium stands in) plus median
+      out-of-pocket costs;
 (VI)  for up to 6 Medicare-eligible members, the lowest-cost Medicare
       Advantage plan with drug coverage plus median out-of-pocket costs.
 
@@ -25,8 +27,8 @@ against the guideline (SPM unit, tax unit, SNAP unit, Medicaid household, the
 1- or 2-person units of the Medicare Savings Programs and the aged and
 disabled Medicaid pathway) and replaces the guideline in the variables listed
 in PATCHED from 2030. Choices the bill leaves to the Secretary are named
-parameters under ``gov.contrib.hr1428_line``; the README section on this
-reform states each default and why.
+parameters under ``gov.contrib.hr1428_line``; docs/hr1428_household_line.md
+states each default, and each reading of the text fixed in code, and why.
 """
 
 from __future__ import annotations

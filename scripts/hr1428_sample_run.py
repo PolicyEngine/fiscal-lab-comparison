@@ -471,7 +471,8 @@ def markdown(result: dict) -> str:
         f"**Headline: {s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})**, "
         "the mean of each SPM unit's line divided by today's guideline for its size, weighted by SPM units. "
         "This measure was fixed before any full-sample result was read; the three measures agree "
-        "within 0.01 for SPM units. "
+        "within 0.01 for SPM units. The line uses an other basic goods factor of "
+        f"{result['line_parameters']['other_basic_goods_factor']} on (I) and (II); the bill's minimum is 1.2. "
         f"Fiscal Lab's central line is about {FLAT_FACTOR} x the guideline nationally; its 1.54-2.54 is "
         "an uncertainty range (the low and high ends of its basket in each State), not a spread across "
         "States or households.",
@@ -498,6 +499,9 @@ def markdown(result: dict) -> str:
     lines += [
         "",
         "### Components, SPM units (mean dollars per unit, unit-weighted)",
+        "",
+        f"`fcti` (I) and `housing` (II) include the other basic goods factor "
+        f"({result['line_parameters']['other_basic_goods_factor']}).",
         "",
         "| Component | Mean |",
         "|---|---|",
@@ -625,6 +629,11 @@ def main() -> None:
         log(f"{unit} done")
         del frame
     result["lookups"] = lookup_diagnostics(sim, args.year)
+    line_p = hr._p(sim.tax_benefit_system.parameters, args.year)
+    result["line_parameters"] = {
+        "other_basic_goods_factor": float(line_p.other_basic_goods_factor),
+        "member_cap": int(line_p.member_cap),
+    }
 
     if args.reach:
         from policyengine_core.reforms import Reform

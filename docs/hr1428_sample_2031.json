@@ -28,7 +28,8 @@
       "p75": 2.3247488285223072,
       "p90": 2.773064761427747
     },
-    "share_at_floor_unit_weighted": 0.0012738851364701986,
+    "sample_households_at_floor": 5,
+    "share_at_floor_unit_weighted": null,
     "by_size": {
       "1": {
         "units": 618,
@@ -77,20 +78,20 @@
       }
     },
     "components_mean_dollars_unit_weighted": {
-      "fcti": 17087.40234375,
-      "housing": 26411.978515625,
-      "child_care": 2029.1544189453125,
-      "esi": 499.6885681152344,
-      "non_esi": 9503.8916015625,
-      "medicare": 350.308349609375
+      "fcti": 17087.401926242375,
+      "housing": 26411.978573179043,
+      "child_care": 2029.1543610345807,
+      "esi": 499.6885303622218,
+      "non_esi": 9503.891033797163,
+      "medicare": 350.3083292903553
     },
-    "guideline_mean_dollars_unit_weighted": 28316.361951624735,
-    "line_mean_dollars_unit_weighted": 55885.28125,
+    "guideline_mean_dollars_unit_weighted": null,
+    "line_mean_dollars_unit_weighted": null,
     "share_housing_zero_unit_weighted": 0.0,
     "by_state": {
       "AK": {
         "sample_households": 6,
-        "person_weight_share": 0.0024099289070972406,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -132,7 +133,7 @@
       },
       "DC": {
         "sample_households": 7,
-        "person_weight_share": 0.0018074466803229305,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -258,7 +259,7 @@
       },
       "ND": {
         "sample_households": 7,
-        "person_weight_share": 0.0020484395710326547,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -336,7 +337,7 @@
       },
       "SD": {
         "sample_households": 8,
-        "person_weight_share": 0.002530425352452103,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -366,7 +367,7 @@
       },
       "VT": {
         "sample_households": 7,
-        "person_weight_share": 0.0016869502349680684,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -390,7 +391,7 @@
       },
       "WY": {
         "sample_households": 6,
-        "person_weight_share": 0.0016869502349680684,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       }
@@ -399,6 +400,7 @@
       "states_shown": 45,
       "states_pooled": 6,
       "pooled_sample_households": 41,
+      "pooled_person_weight_share": 0.012170140980841066,
       "pooled_mean_ratio_person_weighted": 1.734147217144426,
       "p10_across_states_person_weighted": 1.636827516195602,
       "p90_across_states_person_weighted": 2.3886847094453074,
@@ -433,7 +435,8 @@
       "p75": 2.3572131040449196,
       "p90": 2.815566997786572
     },
-    "share_at_floor_unit_weighted": 0.0007447864045388997,
+    "sample_households_at_floor": 3,
+    "share_at_floor_unit_weighted": null,
     "by_size": {
       "1": {
         "units": 1617,
@@ -484,7 +487,7 @@
     "by_state": {
       "AK": {
         "sample_households": 6,
-        "person_weight_share": 0.0024099289070972406,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -526,7 +529,7 @@
       },
       "DC": {
         "sample_households": 7,
-        "person_weight_share": 0.0018074466803229305,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -652,7 +655,7 @@
       },
       "ND": {
         "sample_households": 7,
-        "person_weight_share": 0.0020484395710326547,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -730,7 +733,7 @@
       },
       "SD": {
         "sample_households": 8,
-        "person_weight_share": 0.002530425352452103,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -760,7 +763,7 @@
       },
       "VT": {
         "sample_households": 7,
-        "person_weight_share": 0.0016869502349680684,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       },
@@ -784,7 +787,7 @@
       },
       "WY": {
         "sample_households": 6,
-        "person_weight_share": 0.0016869502349680684,
+        "person_weight_share": null,
         "mean_ratio_person_weighted": null,
         "se": null
       }
@@ -793,6 +796,7 @@
       "states_shown": 45,
       "states_pooled": 6,
       "pooled_sample_households": 41,
+      "pooled_person_weight_share": 0.012170140980841066,
       "pooled_mean_ratio_person_weighted": 1.7468819808803215,
       "p10_across_states_person_weighted": 1.6583803122725849,
       "p90_across_states_person_weighted": 2.4692435510220734,
@@ -813,10 +817,10 @@
     }
   },
   "lookups": {
-    "child_care_members_on_state_price": 0.013636363670229912,
-    "child_care_members_on_national_price": 0.020454544574022293,
+    "child_care_members_on_state_price": null,
+    "child_care_members_on_national_price": null,
     "medicare_members_on_state_ma_pd_price": 0.013314645737409592,
-    "medicare_members_with_no_ma_pd_price": 0.001401541638188064,
+    "medicare_members_with_no_ma_pd_price": null,
     "non_esi_members_with_zero_benchmark_premium": 0.0
   },
   "line_parameters": {
@@ -832,7 +836,7 @@
           "baseline": 105134511371.0734,
           "flat": 121876385642.52974,
           "parametric": null,
-          "household_line": 124921745775.5765
+          "household_line": 124860929762.7562
         },
         "b_minus_a": null,
         "b_minus_a_se": null,
@@ -1012,7 +1016,7 @@
           "baseline": 65862808.86328125,
           "flat": 117391020.5625,
           "parametric": null,
-          "household_line": 117475840.6640625
+          "household_line": 117560660.765625
         },
         "b_minus_a": null,
         "b_minus_a_se": null,
@@ -1021,8 +1025,8 @@
           "baseline_vs_parametric": 665,
           "baseline_vs_household_line": 652,
           "flat_vs_parametric": 1,
-          "flat_vs_household_line": 289,
-          "parametric_vs_household_line": 289
+          "flat_vs_household_line": 288,
+          "parametric_vs_household_line": 288
         }
       },
       "is_chip_eligible": {
@@ -1055,15 +1059,15 @@
       "weighted_share": 0.31066665053367615
     }
   },
-  "generated_utc": "2026-12-02T04:14Z",
+  "generated_utc": "2026-12-03T19:25Z",
   "provenance": {
     "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
-    "git_commit": "6d5ffb4c934f0ae235d65c6eb294a852299c40e0",
+    "git_commit": "3d5837ef377cb26a7f78614ed10d46ec63c106d1",
     "git_dirty": false,
     "policyengine_us": "2.2.2"
   },
   "run": {
-    "seconds": 369.84972500801086,
-    "peak_rss_gb": 8.287789056
+    "seconds": 149.35333800315857,
+    "peak_rss_gb": 8.118206464
   }
 }

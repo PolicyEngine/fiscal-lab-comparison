@@ -738,6 +738,10 @@ class hr1428_spm_unit_guideline(Variable):
 from policyengine_us.variables.gov.aca.eligibility.aca_magi_fraction import (  # noqa: E402
     aca_magi_fraction as _base_aca_magi_fraction,
 )
+from policyengine_us.variables.gov.ed.pell_grant.sai.eligibility_type.pell_grant_eligibility_type import (  # noqa: E402
+    PellGrantEligibilityType,
+    pell_grant_eligibility_type as _base_pell_grant_eligibility_type,
+)
 from policyengine_us.variables.gov.hhs.medicaid.eligibility.categories.medicaid_optional_senior_or_disabled_income_limit import (  # noqa: E402
     medicaid_optional_senior_or_disabled_income_limit as _base_senior_limit,
 )
@@ -756,6 +760,12 @@ from policyengine_us.variables.gov.hhs.tanf.non_cash.tanf_non_cash_fpg import ( 
 )
 from policyengine_us.variables.gov.hhs.tanf.tanf_fpg import tanf_fpg as _base_tanf_fpg  # noqa: E402
 from policyengine_us.variables.gov.hhs.tax_unit_fpg import tax_unit_fpg as _base_tax_unit_fpg  # noqa: E402
+from policyengine_us.variables.gov.states.al.dhr.ccsp.copay.al_ccsp_weekly_copay_per_child import (  # noqa: E402
+    al_ccsp_weekly_copay_per_child as _base_al_ccsp_weekly_copay_per_child,
+)
+from policyengine_us.variables.gov.states.al.dhr.ccsp.eligibility.al_ccsp_income_eligible import (  # noqa: E402
+    al_ccsp_income_eligible as _base_al_ccsp_income_eligible,
+)
 from policyengine_us.variables.gov.states.mo.dss.mhf.mo_mhf_parent_income_limit import (  # noqa: E402
     mo_mhf_parent_income_limit as _base_mo_mhf_parent_income_limit,
 )
@@ -778,7 +788,17 @@ def _override(base, formula, documentation: str):
     """A Variable with ``base``'s name and metadata and a new formula."""
     attrs = {
         key: getattr(base, key)
-        for key in ("value_type", "entity", "definition_period", "unit", "label", "reference", "defined_for")
+        for key in (
+            "value_type",
+            "entity",
+            "definition_period",
+            "unit",
+            "label",
+            "reference",
+            "defined_for",
+            "possible_values",
+            "default_value",
+        )
         if hasattr(base, key) and getattr(base, key) is not None
     }
     attrs.update(
@@ -907,20 +927,101 @@ def _aca_magi_fraction(tax_unit, period, parameters):
     """ACA MAGI as a fraction of the prior calendar year's poverty line
     (26 U.S.C. 36B), evaluating the current-year tax unit's household
     characteristics (county, size, ages, coverage) on the prior year's price
-    schedule."""
+    schedule. Cast to float32 to match stored ``tax_unit_fpg`` precision."""
     price_year = period.last_year.start.year
     if not in_effect(parameters, price_year):
         return _base_aca_magi_fraction.formula(tax_unit, period, parameters)
     magi = max_(0, tax_unit("aca_magi", period))
-    fpg = program_line(
-        parameters,
-        price_year,
-        tax_unit.household("county_fips", period),
-        tax_unit.household("state_group_str", period),
-        tax_unit("tax_unit_size", period),
-        _unit_members_at_vintage(tax_unit, period, parameters, price_year),
+    fpg = np.asarray(
+        program_line(
+            parameters,
+            price_year,
+            tax_unit.household("county_fips", period),
+            tax_unit.household("state_group_str", period),
+            tax_unit("tax_unit_size", period),
+            _unit_members_at_vintage(tax_unit, period, parameters, price_year),
+        ),
+        dtype=np.float32,
     )
     return np.floor(100 * magi / fpg) / 100
+
+
+def _pell_grant_eligibility_type(person, period, parameters):
+    """Pell Grant eligibility type using the prior-prior calendar year's price
+    schedule on the current-year tax unit's household characteristics."""
+    price_year = period.offset(-2, "year").start.year
+    if not in_effect(parameters, price_year):
+        return _base_pell_grant_eligibility_type.formula(person, period, parameters)
+    agi = person.tax_unit("adjusted_gross_income", period)
+    fpg = np.asarray(
+        program_line(
+            parameters,
+            price_year,
+            person.household("county_fips", period),
+            person.household("state_group_str", period),
+            person.tax_unit("tax_unit_size", period),
+            _tax_unit_members(person, period, parameters, price_year),
+        ),
+        dtype=np.float32,
+    )
+    fpg_percent = agi / fpg
+    max_limit = person("pell_grant_max_fpg_percent_limit", period)
+    min_limit = person("pell_grant_min_fpg_percent_limit", period)
+    return select(
+        [fpg_percent <= max_limit, fpg_percent <= min_limit],
+        [
+            PellGrantEligibilityType.MAXIMUM,
+            PellGrantEligibilityType.MINIMUM,
+        ],
+        default=PellGrantEligibilityType.INELIGIBLE,
+    )
+
+
+def _al_ccsp_annual_fpg(spm_unit, period, parameters, price_year: int) -> np.ndarray:
+    snapshot = period.this_year
+    return np.asarray(
+        program_line(
+            parameters,
+            price_year,
+            spm_unit.household("county_fips", snapshot),
+            spm_unit.household("state_group_str", snapshot),
+            spm_unit("spm_unit_size", snapshot),
+            _unit_members_at_vintage(spm_unit, snapshot, parameters, price_year),
+        ),
+        dtype=np.float32,
+    )
+
+
+def _al_ccsp_income_eligible(spm_unit, period, parameters):
+    """Alabama CCSP income eligibility evaluating the current-year SPM unit on
+    the prior calendar year's price schedule."""
+    price_year = period.last_year.start.year
+    if not in_effect(parameters, price_year):
+        return _base_al_ccsp_income_eligible.formula(spm_unit, period, parameters)
+    p = parameters(period).gov.states.al.dhr.ccsp.income.limit
+    monthly_income = spm_unit("al_ccsp_countable_income", period)
+    monthly_fpg = _al_ccsp_annual_fpg(spm_unit, period, parameters, price_year) / MONTHS_IN_YEAR
+    enrolled = spm_unit("al_ccsp_enrolled", period)
+    fpl_limit_ratio = where(enrolled, p.fpl_continuing, p.fpl_initial)
+    fpl_eligible = monthly_income <= monthly_fpg * fpl_limit_ratio
+    monthly_smi = spm_unit("hhs_smi", period)
+    smi_eligible = monthly_income <= monthly_smi * p.smi_cap
+    return fpl_eligible & smi_eligible
+
+
+def _al_ccsp_weekly_copay_per_child(spm_unit, period, parameters):
+    """Alabama CCSP weekly per-child parental fee evaluating the current-year
+    SPM unit on the prior calendar year's price schedule."""
+    price_year = period.last_year.start.year
+    if not in_effect(parameters, price_year):
+        return _base_al_ccsp_weekly_copay_per_child.formula(spm_unit, period, parameters)
+    p = parameters(period).gov.states.al.dhr.ccsp.copay
+    monthly_income = max_(spm_unit("al_ccsp_countable_income", period), 0)
+    monthly_fpg = _al_ccsp_annual_fpg(spm_unit, period, parameters, price_year) / MONTHS_IN_YEAR
+    fpl_ratio = where(monthly_fpg > 0, monthly_income / monthly_fpg, 0)
+    fee = p.fee_by_fpl.calc(fpl_ratio)
+    copay_waived = spm_unit("al_ccsp_copay_waived", period)
+    return where(copay_waived, 0, fee)
 
 
 def _snap_line_monthly(spm_unit, period, parameters, size, members) -> np.ndarray:
@@ -1164,6 +1265,21 @@ PATCHED = {
         _base_aca_magi_fraction,
         _aca_magi_fraction,
         "ACA MAGI over the current-year tax unit's line priced on the prior-year schedule",
+    ),
+    "pell_grant_eligibility_type": (
+        _base_pell_grant_eligibility_type,
+        _pell_grant_eligibility_type,
+        "Pell Grant eligibility using the current-year tax unit's line on the prior-prior-year schedule",
+    ),
+    "al_ccsp_income_eligible": (
+        _base_al_ccsp_income_eligible,
+        _al_ccsp_income_eligible,
+        "Alabama CCSP income eligibility using the current-year SPM unit on the prior-year schedule",
+    ),
+    "al_ccsp_weekly_copay_per_child": (
+        _base_al_ccsp_weekly_copay_per_child,
+        _al_ccsp_weekly_copay_per_child,
+        "Alabama CCSP weekly copay using the current-year SPM unit on the prior-year schedule",
     ),
     "snap_fpg": (_base_snap_fpg, _snap_fpg, "SNAP unit's line, October 1 vintage"),
     "snap_standard_deduction": (

@@ -139,12 +139,13 @@ def test_small_cell_state_floor_and_component_suppression(run_module):
     # Unfloored comparison catches all 4 floored units despite float32 rounding.
     assert summary["sample_households_at_floor"] == 4
     assert summary["share_at_floor_unit_weighted"] is None
-    # With 1 <= floor_hh < min_cell, ALL unfloored component means are withheld
-    # so neither line_mean, ratio_of_totals, nor mean_ratio_unit_weighted can
-    # be combined with component means to recover the 4-household floor lift.
+    # With 1 <= floor_hh < min_cell (and AK < min_cell guideline region), ALL
+    # unfloored component means AND dollar totals / ratio_of_totals are withheld
+    # so neither floor lift nor Alaska's guideline-weighted mean can be recovered.
     assert all(v is None for v in summary["components_mean_dollars_unit_weighted"].values())
-    assert summary["line_mean_dollars_unit_weighted"] is not None
-    assert summary["guideline_mean_dollars_unit_weighted"] is not None
+    assert summary["line_mean_dollars_unit_weighted"] is None
+    assert summary["guideline_mean_dollars_unit_weighted"] is None
+    assert summary["ratio_of_totals"] is None
     # Complementary State suppression: AK (6 < 10) alone would be recoverable
     # by subtracting CA from the national total, so CA is absorbed into the pool.
     assert summary["by_state"]["AK"]["person_weight_share"] is None
@@ -191,8 +192,12 @@ def test_complementary_suppression_states_sizes_and_components(run_module):
     import pandas as pd
 
     m = run_module
-    # 3 States: CA (20), NY (12), AK (6) -> AK absorbs NY so CA stays shown and
-    # the pooled group (NY + AK) has 18 >= 10 households; AK cannot be recovered.
+    # 3 States in CONTIGUOUS_US: CA (20), NY (12), WY (6) -> WY absorbs NY so
+    # CA stays shown and pooled group (NY + WY) has 18 >= 10 hh; no distinct
+    # guideline region is small, so dollar totals stay published.
+    # 3 sizes: size 1 (20), size 2 (14), size 3 (4) -> because U and P provide
+    # 2 independent linear equations across sizes, suppressing only 2 sizes
+    # would allow solving for size 3, so all 3 sizes must be suppressed.
     n = 38
     guide = np.full(n, 20_000.0)
     fcti = np.full(n, 10_000.0)
@@ -212,7 +217,7 @@ def test_complementary_suppression_states_sizes_and_components(run_module):
             "ratio": unfloored / guide,
             "size": sizes,
             "weight": np.full(n, 1_000.0),
-            "state": ["CA"] * 20 + ["NY"] * 12 + ["AK"] * 6,
+            "state": ["CA"] * 20 + ["NY"] * 12 + ["WY"] * 6,
             "household": np.arange(n),
             "fcti": fcti,
             "housing": housing,
@@ -223,21 +228,108 @@ def test_complementary_suppression_states_sizes_and_components(run_module):
         }
     )
     s = m.summarize_line(frame, "spm_unit", min_cell=MIN_CELL, reps=10)
-    # State complementary suppression: CA shown, NY + AK pooled (18 hh >= 10).
+    # State complementary suppression: CA shown, NY + WY pooled (18 hh >= 10).
     assert s["by_state"]["CA"]["mean_ratio_person_weighted"] is not None
     assert s["by_state"]["NY"]["mean_ratio_person_weighted"] is None
-    assert s["by_state"]["AK"]["mean_ratio_person_weighted"] is None
+    assert s["by_state"]["WY"]["mean_ratio_person_weighted"] is None
     assert s["state_spread"]["pooled_sample_households"] == 18
-    # Size complementary suppression: size 3 (4 hh) absorbs size 2 (14 hh).
-    assert s["by_size"]["1"]["mean_ratio_unit_weighted"] is not None
+    # Size complementary suppression: all 3 sizes withheld (2 equations U, P in 3 unknowns).
+    assert s["by_size"]["1"]["mean_ratio_unit_weighted"] is None
     assert s["by_size"]["2"]["mean_ratio_unit_weighted"] is None
     assert s["by_size"]["3"]["mean_ratio_unit_weighted"] is None
-    # Component complementary suppression (floor_hh == 0): medicare (3 hh)
+    # Component complementary suppression (lift_hh == 0): medicare (3 hh)
     # absorbs child_care (12 hh) so line_mean - sum(shown) rests on 15 >= 10 hh.
     comps = s["components_mean_dollars_unit_weighted"]
     assert comps["medicare"] is None
     assert comps["child_care"] is None
     assert comps["fcti"] is not None and comps["housing"] is not None
+
+    # Alaska (4 hh) + California (16 hh) with different statutory guidelines:
+    # dollar means and ratio_of_totals must be withheld so (L - g_CA*U)/(G - g_CA)
+    # cannot recover Alaska's mean ratio.
+    ak_frame = pd.DataFrame(
+        {
+            "line": np.array([30_000.0] * 16 + [45_000.0] * 4),
+            "unfloored": np.array([30_000.0] * 16 + [45_000.0] * 4),
+            "at_floor": np.zeros(20, dtype=bool),
+            "guideline": np.array([15_000.0] * 16 + [18_750.0] * 4),
+            "ratio": np.array([2.0] * 16 + [2.4] * 4),
+            "size": np.ones(20, dtype=int),
+            "weight": np.full(20, 1_000.0),
+            "state": ["CA"] * 16 + ["AK"] * 4,
+            "household": np.arange(20),
+            "fcti": np.full(20, 10_000.0),
+            "housing": np.array([20_000.0] * 16 + [35_000.0] * 4),
+            "child_care": np.zeros(20),
+            "esi": np.zeros(20),
+            "non_esi": np.zeros(20),
+            "medicare": np.zeros(20),
+        }
+    )
+    ak_s = m.summarize_line(ak_frame, "spm_unit", min_cell=MIN_CELL, reps=10)
+    assert ak_s["ratio_of_totals"] is None
+    assert ak_s["line_mean_dollars_unit_weighted"] is None
+    assert ak_s["guideline_mean_dollars_unit_weighted"] is None
+    assert all(v is None for v in ak_s["components_mean_dollars_unit_weighted"].values())
+    assert ak_s["mean_ratio_unit_weighted"] is not None
+
+
+def test_floor_suppression_blocks_one_household_excess_and_one_household_lift(run_module):
+    import pandas as pd
+
+    m = run_module
+    n = 30
+    guide = np.full(n, 20_000.0)
+
+    # Case A: 29 households sit at the floor ($20k), 1 household is $27k.
+    # Publishing line/ratio means would recover the lone $7,000 excess.
+    unfloored_a = np.full(n, 18_000.0)
+    unfloored_a[-1] = 27_000.0
+    line_a = np.maximum(unfloored_a, guide)
+    frame_a = pd.DataFrame(
+        {
+            "line": line_a,
+            "unfloored": unfloored_a,
+            "at_floor": unfloored_a <= guide,
+            "guideline": guide,
+            "ratio": line_a / guide,
+            "size": np.ones(n, dtype=int),
+            "weight": np.full(n, 1_000.0),
+            "state": ["CA"] * n,
+            "household": np.arange(n),
+            "fcti": unfloored_a * 0.4,
+            "housing": unfloored_a * 0.6,
+            "child_care": np.zeros(n),
+            "esi": np.zeros(n),
+            "non_esi": np.zeros(n),
+            "medicare": np.zeros(n),
+        }
+    )
+    sa = m.summarize_line(frame_a, "spm_unit", min_cell=MIN_CELL, reps=10)
+    assert sa["share_at_floor_unit_weighted"] is None
+    assert sa["mean_ratio_unit_weighted"] is None
+    assert sa["line_mean_dollars_unit_weighted"] is None
+    assert sa["ratio_of_totals"] is None
+    assert all(v is None for v in sa["components_mean_dollars_unit_weighted"].values())
+
+    # Case B: 9 baskets equal the guideline exactly ($20k, $0 lift), 1 falls
+    # $2,000 below ($18k), and 20 sit above ($30k). at_floor count is 10, but
+    # positive floor lift rests on only 1 household -> component means withheld.
+    unfloored_b = np.full(n, 30_000.0)
+    unfloored_b[:9] = 20_000.0
+    unfloored_b[9] = 18_000.0
+    line_b = np.maximum(unfloored_b, guide)
+    frame_b = frame_a.assign(
+        line=line_b,
+        unfloored=unfloored_b,
+        at_floor=unfloored_b <= guide,
+        ratio=line_b / guide,
+        fcti=unfloored_b * 0.4,
+        housing=unfloored_b * 0.6,
+    )
+    sb = m.summarize_line(frame_b, "spm_unit", min_cell=MIN_CELL, reps=10)
+    assert sb["sample_households_at_floor"] == 10
+    assert all(v is None for v in sb["components_mean_dollars_unit_weighted"].values())
 
 
 def test_four_run_linear_contrast_withheld(run_module):
@@ -301,6 +393,37 @@ def test_non_integer_hyperplane_contrast_withheld(run_module):
     assert v["b_minus_a"] is None
 
 
+def test_collinear_families_sparse_linear_contrast_withheld(run_module):
+    m = run_module
+    # 41 households: two copies each of k*(1,3,18) for k=1..15, one copy each of
+    # k*(2,1,11) for k=1..10, and one (3,7,45). B - 3*baseline - 5*A = $1 on
+    # only the last household; projective direction deduplication must catch it.
+    rows = []
+    for k in range(1, 16):
+        rows.extend([[k, 3 * k, 18 * k], [k, 3 * k, 18 * k]])
+    for k in range(1, 11):
+        rows.append([2 * k, k, 11 * k])
+    rows.append([3, 7, 45])
+    arr = np.asarray(rows, dtype=float)
+    n = len(arr)
+    runs = {}
+    for name, vals in (
+        ("baseline", arr[:, 0]),
+        ("flat", arr[:, 1]),
+        ("parametric", arr[:, 2]),
+        ("household_line", arr[:, 0]),
+    ):
+        run = {p: np.zeros(n) for p in (*m.DOLLARS, *m.COUNTS)}
+        run["snap"] = vals
+        run["_weight"] = np.full(n, 1_000.0)
+        run["_household"] = np.arange(n)
+        run["_state"] = np.array(["CA"] * n)
+        runs[name] = run
+    v = m.reach_tables(runs, reps=10, min_cell=MIN_CELL)["snap"]
+    assert v["totals"]["parametric"] is None
+    assert v["b_minus_a"] is None
+
+
 def test_small_sample_and_out_of_range_year_rejected(run_module, tmp_path):
     import subprocess
     import sys
@@ -308,7 +431,9 @@ def test_small_sample_and_out_of_range_year_rejected(run_module, tmp_path):
     import pandas as pd
 
     m = run_module
-    # Direct unit-level guard in summarize_line and reach_tables.
+    # Direct unit-level guard in summarize_line and bootstrap_se.
+    with pytest.raises(ValueError, match="at least 2"):
+        m.bootstrap_se(m._weighted_mean_stat, np.arange(10), 1, 1, np.ones(10), np.ones(10))
     small = pd.DataFrame(
         {
             "line": np.full(5, 30_000.0),
@@ -331,10 +456,16 @@ def test_small_sample_and_out_of_range_year_rejected(run_module, tmp_path):
     with pytest.raises(ValueError, match="below min_cell"):
         m.summarize_line(small, "spm_unit", min_cell=MIN_CELL, reps=5)
 
-    # CLI rejects --households 5 (below default --min-cell 10) and out-of-range
-    # --year without writing any files.
+    # CLI rejects --households 5, out-of-range --year, and --bootstrap < 2
+    # without writing any files.
     out_prefix = tmp_path / "out"
-    for extra_args in (["--households", "5"], ["--year", "2029"], ["--year", "2037"]):
+    for extra_args in (
+        ["--households", "5"],
+        ["--year", "2029"],
+        ["--year", "2037"],
+        ["--bootstrap", "0"],
+        ["--bootstrap", "1"],
+    ):
         proc = subprocess.run(
             [sys.executable, str(SCRIPT), "--release", str(tmp_path / "unused.h5"), "--out", str(out_prefix), *extra_args],
             capture_output=True,
@@ -410,3 +541,53 @@ def test_child_care_lookup_diagnostic_catches_field_level_fallback(run_module):
     diag_infant = m.lookup_diagnostics(sim_infants, 2031, min_cell=MIN_CELL)
     assert diag_infant["child_care_members_on_state_price"] == pytest.approx(0.0)
     assert diag_infant["child_care_members_on_national_price"] == pytest.approx(0.0)
+
+    # Home-only mode (child_care_center_share=0) in Mississippi with unavailable
+    # county rows falls back from blank State home price to State center price:
+    # diagnostic must report 100% State fallback.
+    tbs_home = m.hr1428_household_line_reform(child_care_center_share=0.0)(CountryTaxBenefitSystem())
+
+    class FakeMS(FakeSim):
+        def __init__(self):
+            hh_values = {
+                "household_id": np.arange(n),
+                "county_fips": np.array(["28999"] * n),  # missing county row in MS
+                "state_code_str": np.array(["MS"] * n),
+            }
+            self.populations = {"person": FakePerson(np.full(n, 2), hh_values)}
+            self.tax_benefit_system = tbs_home
+            self._age = np.full(n, 2)
+
+    diag_ms = m.lookup_diagnostics(FakeMS(), 2031, min_cell=MIN_CELL)
+    assert diag_ms["child_care_members_on_state_price"] == pytest.approx(1.0)
+
+    # Complementary lookup cell guard: 21 Medicare households — 10 on State MA-PD
+    # price (unlisted county in CA), 10 with no MA-PD price (AK), 1 on county
+    # price (06037). Publishing both 10/21 shares would reveal the 1-hh county
+    # share via 1 - s1 - s2, so the second share must be withheld.
+    class FakeMedicare:
+        def __init__(self):
+            m_n = 21
+            hh_values = {
+                "household_id": np.arange(m_n),
+                "county_fips": np.array(["06999"] * 10 + ["02020"] * 10 + ["06037"]),
+                "state_code_str": np.array(["CA"] * 10 + ["AK"] * 10 + ["CA"]),
+            }
+            self.populations = {"person": FakePerson(np.full(m_n, 70), hh_values)}
+            self.tax_benefit_system = tbs
+
+        def calculate(self, var, year):
+            m_n = 21
+            if var == "person_weight":
+                return np.ones(m_n)
+            if var == "hr1428_medicare_member":
+                return np.ones(m_n, dtype=bool)
+            if var in ("hr1428_child_care_member", "hr1428_non_esi_member"):
+                return np.zeros(m_n, dtype=bool)
+            if var == "hr1428_benchmark_premium":
+                return np.zeros(m_n)
+            raise KeyError(var)
+
+    diag_med = m.lookup_diagnostics(FakeMedicare(), 2031, min_cell=MIN_CELL)
+    assert diag_med["medicare_members_on_state_ma_pd_price"] == pytest.approx(10 / 21)
+    assert diag_med["medicare_members_with_no_ma_pd_price"] is None

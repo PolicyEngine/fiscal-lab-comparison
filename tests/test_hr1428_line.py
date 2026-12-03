@@ -398,6 +398,107 @@ def test_aca_onset_in_2031_and_mo_chip_two_vintages(systems, baseline_system):
         float(stayer_sim.calculate("tax_unit_fpg", "2030")[0]), rel=1e-3
     )
 
+    # Precision parity (flat structural A vs parametric B): casting the ACA
+    # override's prior-year line to float32 matches stored tax_unit_fpg so an
+    # exact boundary MAGI ($68,780.015625) yields identical aca_magi_fraction
+    # and aca_ptc in A and B.
+    from policyengine_core.reforms import Reform
+    from fiscal_lab_comparison.reforms import hr1428_poverty_line
+
+    boundary_sit = situation(
+        {"adult": {"age": 40, "employment_income": 68_780.015625}},
+        county=LA,
+        state="CA",
+    )
+    param_sys = Reform.from_dict(hr1428_poverty_line(1.97), country_id="us")(CountryTaxBenefitSystem())
+    flat_sim = run(systems(flat_factor=1.97), boundary_sit)
+    param_sim = run(param_sys, boundary_sit)
+    assert float(flat_sim.calculate("aca_magi_fraction", "2031")[0]) == pytest.approx(
+        float(param_sim.calculate("aca_magi_fraction", "2031")[0]), rel=0, abs=1e-7
+    )
+    assert float(flat_sim.calculate("aca_ptc", "2031")[0]) == pytest.approx(
+        float(param_sim.calculate("aca_ptc", "2031")[0]), rel=0, abs=1e-4
+    )
+
+
+def test_alabama_ccsp_and_pell_use_current_snapshot_with_lagged_prices(systems):
+    # Two Jefferson County, AL (01073) families identical in 2031 (enrolled,
+    # $48,000 wages, no ESI) differing only in 2030 ESI must get identical
+    # 2031-01 Alabama CCSP eligibility and weekly copay.
+    def al_family(esi_2030: bool):
+        return {
+            "people": {
+                "parent": {
+                    "age": {"2029": 30, "2030": 31, "2031": 32},
+                    "has_esi": {"2029": esi_2030, "2030": esi_2030, "2031": False},
+                    "employment_income": {"2029": 48_000, "2030": 48_000, "2031": 48_000},
+                },
+                "child": {
+                    "age": {"2029": 1, "2030": 2, "2031": 3},
+                    "has_esi": {"2029": esi_2030, "2030": esi_2030, "2031": False},
+                },
+            },
+            "tax_units": {"t": {"members": ["parent", "child"]}},
+            "spm_units": {
+                "s": {
+                    "members": ["parent", "child"],
+                    "al_ccsp_enrolled": {"2029": True, "2030": True, "2031": True},
+                }
+            },
+            "families": {"f": {"members": ["parent", "child"]}},
+            "marital_units": {"m0": {"members": ["parent"]}, "m1": {"members": ["child"]}},
+            "households": {
+                "h": {
+                    "members": ["parent", "child"],
+                    "state_code": {"2029": "AL", "2030": "AL", "2031": "AL"},
+                    "county_fips": {"2029": "01073", "2030": "01073", "2031": "01073"},
+                }
+            },
+        }
+
+    sys_ref = systems()
+    sim_esi, sim_no_esi = run(sys_ref, al_family(True)), run(sys_ref, al_family(False))
+    # Confirm 2030 spm_unit_fpg genuinely differs between the two families.
+    assert float(sim_esi.calculate("spm_unit_fpg", "2030")[0]) != pytest.approx(
+        float(sim_no_esi.calculate("spm_unit_fpg", "2030")[0]), rel=1e-3
+    )
+    assert bool(sim_esi.calculate("al_ccsp_income_eligible", "2031-01")[0]) == bool(
+        sim_no_esi.calculate("al_ccsp_income_eligible", "2031-01")[0]
+    )
+    assert float(sim_esi.calculate("al_ccsp_weekly_copay_per_child", "2031-01")[0]) == pytest.approx(
+        float(sim_no_esi.calculate("al_ccsp_weekly_copay_per_child", "2031-01")[0]), rel=1e-6
+    )
+
+    # Pell Grant (t - 2 vintage): identical 2032 students in LA differing only
+    # in 2030 county/ESI must get identical 2032 pell_grant_eligibility_type.
+    def pell_student(county_2030: str, esi_2030: bool):
+        return {
+            "people": {
+                "student": {
+                    "age": {"2030": 20, "2031": 21, "2032": 22},
+                    "has_esi": {"2030": esi_2030, "2031": False, "2032": False},
+                    "employment_income": {"2030": 45_000, "2031": 45_000, "2032": 45_000},
+                }
+            },
+            "tax_units": {"t": {"members": ["student"]}},
+            "spm_units": {"s": {"members": ["student"]}},
+            "families": {"f": {"members": ["student"]}},
+            "marital_units": {"m0": {"members": ["student"]}},
+            "households": {
+                "h": {
+                    "members": ["student"],
+                    "state_code": {"2030": "CA", "2031": "CA", "2032": "CA"},
+                    "county_fips": {"2030": county_2030, "2031": LA, "2032": LA},
+                }
+            },
+        }
+
+    p_moved = run(sys_ref, pell_student("06001", True))
+    p_stayed = run(sys_ref, pell_student(LA, False))
+    assert p_moved.calculate("pell_grant_eligibility_type", "2032")[0] == p_stayed.calculate(
+        "pell_grant_eligibility_type", "2032"
+    )[0]
+
     # Missouri CHIP premium uses two guideline vintages in 2031-01..2031-06:
     # 2031 line for income recovery and 2030 line for the July-issue chart
     # tier boundaries; in 2031-07 both use 2031.
@@ -694,7 +795,7 @@ MONTHLY = [name for name, (base, _, _) in PATCHED.items() if base.definition_per
 
 def _states():
     # One household per state that a patched state variable covers.
-    return {"CA": "06037", "VA": "51059", "MO": "29189"}
+    return {"CA": "06037", "VA": "51059", "MO": "29189", "AL": "01073"}
 
 
 @pytest.mark.parametrize("state", list(_states()))
@@ -703,14 +804,17 @@ def test_every_patched_variable_equals_baseline_in_2029(systems, baseline_system
                     marital=[["worker", "partner"], ["baby"], ["grandparent"]])
     reformed, base = run(systems(), sit), run(baseline_system, sit)
     for name in ANNUAL:
-        np.testing.assert_allclose(reformed.calculate(name, "2029"), base.calculate(name, "2029"), err_msg=name)
+        got, exp = reformed.calculate(name, "2029"), base.calculate(name, "2029")
+        if hasattr(got, "possible_values"):
+            assert np.all(got == exp), name
+        else:
+            np.testing.assert_allclose(got, exp, err_msg=name)
     for name in MONTHLY:
         # Monthly readers switch at their own vintage dates in 2030
         # (test_snap_and_wic_switch_on_at_their_vintage_dates).
         for month in ("2029-01", "2029-06", "2029-12"):
-            np.testing.assert_allclose(
-                reformed.calculate(name, month), base.calculate(name, month), err_msg=f"{name} {month}"
-            )
+            got, exp = reformed.calculate(name, month), base.calculate(name, month)
+            np.testing.assert_allclose(got, exp, err_msg=f"{name} {month}")
 
 
 def test_snap_and_wic_switch_on_at_their_vintage_dates(systems, baseline_system):

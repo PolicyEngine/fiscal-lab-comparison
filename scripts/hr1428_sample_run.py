@@ -197,6 +197,8 @@ def wquantiles(x, w, qs) -> list[float]:
 def bootstrap_se(stat, cluster: np.ndarray, reps: int, seed: int, *arrays) -> float:
     """Standard error of ``stat(*arrays, multiplicity)`` resampling households
     with replacement (an approximation for a systematic sample)."""
+    if reps < 2:
+        raise ValueError("bootstrap reps must be at least 2")
     rng = np.random.default_rng(seed)
     clusters, inverse = np.unique(cluster, return_inverse=True)
     values = []
@@ -277,40 +279,84 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     total_hh = int(pd.unique(hh).size)
     if total_hh < min_cell:
         raise ValueError(f"{unit} sample has {total_hh} distinct households, below min_cell={min_cell}")
+    unfloored = frame["unfloored"].to_numpy(dtype=float)
+    guide = frame["guideline"].to_numpy(dtype=float)
+    line_arr = frame["line"].to_numpy(dtype=float)
     at_floor = frame["at_floor"].to_numpy(dtype=bool)
     floor_hh = int(pd.unique(hh[at_floor]).size)
-    out = {
-        "units": int(len(frame)),
-        "mean_ratio_unit_weighted": wmean(r, w),
-        "mean_ratio_unit_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 1, r, w),
-        "mean_ratio_person_weighted": wmean(r, pw),
-        "mean_ratio_person_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 2, r, pw),
-        "ratio_of_totals": float(np.sum(frame["line"] * w) / np.sum(frame["guideline"] * w)),
-        "ratio_of_totals_se": bootstrap_se(
-            _ratio_of_totals_stat, hh, reps, 3, frame["line"].to_numpy(), frame["guideline"].to_numpy(), w
-        ),
-        "percentiles_unit_weighted": dict(
-            zip(["p10", "p25", "p50", "p75", "p90"], wquantiles(r, w, [0.1, 0.25, 0.5, 0.75, 0.9]))
-        ),
-        "sample_households_at_floor": floor_hh,
-        "share_at_floor_unit_weighted": wmean(at_floor, w)
-        if _share_allowed(at_floor, hh, min_cell)
-        else None,
-    }
+    # Count households with a strictly positive floor lift (guide > unfloored)
+    # and households strictly above the floor (unfloored > guide or line > guide).
+    lift_hh = int(pd.unique(hh[(guide - unfloored) > 1e-6]).size)
+    above_hh = int(pd.unique(hh[(unfloored - guide) > 1e-6]).size)
+    line_above_hh = int(pd.unique(hh[(line_arr - guide) > 1e-6]).size)
+    above_small = small_gap(above_hh, min_cell) or small_gap(line_above_hh, min_cell)
+
+    # Distinct HHS statutory guideline regions (CONTIGUOUS_US, AK, HI): if any
+    # region present in the sample has 1..(min_cell-1) households, dollar means
+    # (line_mean, guideline_mean, components_mean) and ratio_of_totals weight
+    # that region differently from mean_ratio_unit_weighted and could expose it.
+    state_arr = frame["state"].to_numpy().astype(str)
+    region_arr = np.where(np.isin(state_arr, ("AK", "HI")), state_arr, "CONTIGUOUS_US")
+    region_small = any(
+        small_gap(int(pd.unique(hh[region_arr == reg]).size), min_cell)
+        for reg in np.unique(region_arr)
+    )
+
     sizes = np.minimum(frame["size"].to_numpy().round().astype(int), 9)
     unique_sizes = sorted(int(s) for s in np.unique(sizes))
     size_hh = {s: int(pd.unique(hh[sizes == s]).size) for s in unique_sizes}
     size_units = {s: int((sizes == s).sum()) for s in unique_sizes}
+    # Complementary size suppression: national unit-weighted (U) and person-
+    # weighted (P) means give two independent linear equations across size bins.
+    # Whenever any size bin is suppressed, absorb shown bins until the suppressed
+    # set spans at least min_cell households AND at least 3 size bins (or all
+    # bins). If only 2 distinct sizes exist and one is < min_cell, also withhold
+    # person-weighted/dollar totals so 2 equations cannot solve 2 unknowns.
     suppressed_sizes = {s for s in unique_sizes if size_hh[s] < min_cell}
+    two_size_small = len(unique_sizes) == 2 and bool(suppressed_sizes)
     while suppressed_sizes and len(suppressed_sizes) < len(unique_sizes):
         suppressed_hh = int(pd.unique(hh[np.isin(sizes, list(suppressed_sizes))]).size)
-        if suppressed_hh >= min_cell:
+        if suppressed_hh >= min_cell and len(suppressed_sizes) >= 3:
             break
         next_size = min(
             (s for s in unique_sizes if s not in suppressed_sizes),
             key=lambda s: (size_hh[s], size_units[s], s),
         )
         suppressed_sizes.add(next_size)
+    if above_small:
+        suppressed_sizes = set(unique_sizes)
+
+    show_unit_ratio = not above_small
+    show_person_ratio = (not above_small) and (not two_size_small)
+    show_dollar_totals = (not above_small) and (not region_small) and (not two_size_small)
+
+    out = {
+        "units": int(len(frame)),
+        "mean_ratio_unit_weighted": wmean(r, w) if show_unit_ratio else None,
+        "mean_ratio_unit_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 1, r, w)
+        if show_unit_ratio
+        else None,
+        "mean_ratio_person_weighted": wmean(r, pw) if show_person_ratio else None,
+        "mean_ratio_person_weighted_se": bootstrap_se(_weighted_mean_stat, hh, reps, 2, r, pw)
+        if show_person_ratio
+        else None,
+        "ratio_of_totals": float(np.sum(line_arr * w) / np.sum(guide * w))
+        if show_dollar_totals
+        else None,
+        "ratio_of_totals_se": bootstrap_se(_ratio_of_totals_stat, hh, reps, 3, line_arr, guide, w)
+        if show_dollar_totals
+        else None,
+        "percentiles_unit_weighted": dict(
+            zip(
+                ["p10", "p25", "p50", "p75", "p90"],
+                wquantiles(r, w, [0.1, 0.25, 0.5, 0.75, 0.9]) if show_unit_ratio else [None] * 5,
+            )
+        ),
+        "sample_households_at_floor": floor_hh,
+        "share_at_floor_unit_weighted": wmean(at_floor, w)
+        if _share_allowed(at_floor, hh, min_cell)
+        else None,
+    }
     out["by_size"] = {
         ("9+" if s == 9 else str(s)): {
             "units": size_units[s],
@@ -322,24 +368,22 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         for s in unique_sizes
     }
     if unit == "spm_unit":
-        # If 1..(min_cell-1) households hit the floor, publishing unfloored
-        # component means alongside the floored line (or ratio_of_totals /
-        # mean_ratio when guidelines are known) would leak the floor lift
-        # resting on fewer than min_cell households. Withhold the unfloored
-        # component means instead so every published dollar figure reflects
-        # all >= min_cell households on the floored line.
-        floor_gap_ok = not small_gap(floor_hh, min_cell)
-        if not floor_gap_ok:
+        # Withhold unfloored component means if dollar totals are suppressed
+        # (region_small / two_size_small / above_small) OR if either the floor
+        # set or the strictly-positive-floor-lift set has 1..(min_cell-1)
+        # households, preventing reconstruction of small-cell floor lifts.
+        floor_gap_ok = (not small_gap(floor_hh, min_cell)) and (not small_gap(lift_hh, min_cell))
+        if (not show_dollar_totals) or (not floor_gap_ok):
             suppressed_comps = set(hr.COMPONENTS)
         else:
             comp_nz_mask = {c: np.abs(frame[c].to_numpy()) > 1e-6 for c in hr.COMPONENTS}
             comp_nz_hh = {c: int(pd.unique(hh[comp_nz_mask[c]]).size) for c in hr.COMPONENTS}
             suppressed_comps = {c for c in hr.COMPONENTS if small_gap(comp_nz_hh[c], min_cell)}
-            # When floor_hh == 0, line_mean == sum(components), so subtracting
-            # published components from line_mean recovers the sum of suppressed
-            # components; apply complementary suppression until their union has
-            # at least min_cell distinct nonzero households.
-            if floor_hh == 0 and suppressed_comps:
+            # When lift_hh == 0, line_mean == sum(components) identically, so
+            # subtracting published components from line_mean recovers the sum
+            # of suppressed components; apply complementary suppression until
+            # their union has at least min_cell distinct nonzero households.
+            if lift_hh == 0 and suppressed_comps:
                 while len(suppressed_comps) < len(hr.COMPONENTS):
                     union_mask = np.zeros(len(frame), dtype=bool)
                     for c in suppressed_comps:
@@ -356,8 +400,8 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         out["components_mean_dollars_unit_weighted"] = {
             c: (None if c in suppressed_comps else wmean(frame[c], w)) for c in hr.COMPONENTS
         }
-        out["guideline_mean_dollars_unit_weighted"] = wmean(frame["guideline"], w)
-        out["line_mean_dollars_unit_weighted"] = wmean(frame["line"], w)
+        out["guideline_mean_dollars_unit_weighted"] = wmean(guide, w) if show_dollar_totals else None
+        out["line_mean_dollars_unit_weighted"] = wmean(line_arr, w) if show_dollar_totals else None
         housing_zero = frame["housing"].to_numpy() <= 0
         out["share_housing_zero_unit_weighted"] = (
             wmean(housing_zero, w) if _share_allowed(housing_zero, hh, min_cell) else None
@@ -368,20 +412,24 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         gpw = (g["weight"] * g["size"]).to_numpy()
         state_groups[state] = (i, g, n_households, gpw, float(gpw.sum() / pw.sum()))
     all_states = sorted(state_groups)
-    pooled_states = {s for s in all_states if state_groups[s][2] < min_cell}
-    # Complementary suppression: if pooled States together have 1..(min_cell-1)
-    # households, subtracting displayed State shares/means from national totals
-    # would recover the pooled group. Absorb the smallest remaining shown
-    # State(s) until the pooled group reaches at least min_cell households.
-    while pooled_states and len(pooled_states) < len(all_states):
-        pooled_hh_now = sum(state_groups[s][2] for s in pooled_states)
-        if pooled_hh_now >= min_cell:
-            break
-        next_state = min(
-            (s for s in all_states if s not in pooled_states),
-            key=lambda s: (state_groups[s][2], state_groups[s][4], s),
-        )
-        pooled_states.add(next_state)
+    if above_small:
+        pooled_states = set(all_states)
+    else:
+        pooled_states = {s for s in all_states if state_groups[s][2] < min_cell}
+        # Complementary suppression: if pooled States together have
+        # 1..(min_cell-1) households, subtracting displayed State shares/means
+        # from national totals would recover the pooled group. Absorb the
+        # smallest remaining shown State(s) until the pooled group reaches at
+        # least min_cell households.
+        while pooled_states and len(pooled_states) < len(all_states):
+            pooled_hh_now = sum(state_groups[s][2] for s in pooled_states)
+            if pooled_hh_now >= min_cell:
+                break
+            next_state = min(
+                (s for s in all_states if s not in pooled_states),
+                key=lambda s: (state_groups[s][2], state_groups[s][4], s),
+            )
+            pooled_states.add(next_state)
     states = {}
     for state in all_states:
         i, g, n_households, gpw, share = state_groups[state]
@@ -399,7 +447,7 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     shares = np.array([v["person_weight_share"] for v in shown.values()])
     pooled = frame[frame["state"].isin(pooled_states)]
     pooled_hh = int(pooled["household"].nunique()) if len(pooled) else 0
-    pooled_ok = pooled_hh >= min_cell
+    pooled_ok = (not above_small) and (pooled_hh >= min_cell)
     pooled_pw = (pooled["weight"] * pooled["size"]).to_numpy() if len(pooled) else np.array([])
     out["by_state"] = dict(sorted(states.items()))
     out["state_spread"] = {
@@ -444,6 +492,18 @@ def lookup_diagnostics(sim, year: int, min_cell: int) -> dict:
             return None
         return float(np.sum(w * (mask & among)) / np.sum(w * among))
 
+    def share_pair(m1, m2, among):
+        """Publish two mutually exclusive fallback shares within ``among``,
+        guarding their complementary cell ``(~m1 & ~m2) & among`` so subtracting
+        both shares from 1 cannot expose 1..(min_cell-1) households."""
+        s1 = share(m1, among)
+        s2 = share(m2, among)
+        if s1 is not None and s2 is not None:
+            comp_hh = int(pd.unique(hh[(~m1) & (~m2) & among]).size)
+            if small_gap(comp_hh, min_cell):
+                s2 = None
+        return s1, s2
+
     child = np.asarray(sim.calculate("hr1428_child_care_member", year)).astype(bool)
     age = np.asarray(person("age", per))
     cc_county_row = county.isin(t.child_care_county.index)
@@ -451,31 +511,39 @@ def lookup_diagnostics(sim, year: int, min_cell: int) -> dict:
     cc_national = ~cc_county_row & ~cc_state_row
     group = np.where(age < 2, "infant", np.where(age < 3, "toddler", "preschool"))
     center_share = float(hr._p(sim.tax_benefit_system.parameters, year).child_care.center_share)
-    cc_state_fallback = np.zeros(len(age), dtype=bool)
-    for setting, active in (("center", center_share > 0), ("home", center_share < 1)):
-        if not active:
-            continue
-        c_val = np.full(len(age), np.nan)
-        s_val = np.full(len(age), np.nan)
+    c_vals, s_vals = {}, {}
+    for setting in ("center", "home"):
+        cv = np.full(len(age), np.nan)
+        sv = np.full(len(age), np.nan)
         for g in ("infant", "toddler", "preschool"):
             pick = group == g
             if not np.any(pick):
                 continue
             col = f"{setting}_{g}_weekly"
-            c_val[pick] = hr._lookup(t.child_care_county[col], county[pick])
-            s_val[pick] = hr._lookup(t.child_care_state[col], pd.Index(state[pick]))
-        cc_state_fallback |= np.isnan(c_val) & ~np.isnan(s_val)
+            cv[pick] = hr._lookup(t.child_care_county[col], county[pick])
+            sv[pick] = hr._lookup(t.child_care_state[col], pd.Index(state[pick]))
+        c_vals[setting], s_vals[setting] = cv, sv
+    center_uses_state = np.isnan(c_vals["center"]) & ~np.isnan(s_vals["center"])
+    home_uses_state = np.isnan(c_vals["home"]) & ~np.isnan(s_vals["home"])
+    home_falls_to_center = np.isnan(c_vals["home"]) & np.isnan(s_vals["home"])
+    cc_state_fallback = np.zeros(len(age), dtype=bool)
+    if center_share > 0:
+        cc_state_fallback |= center_uses_state
+    if center_share < 1:
+        cc_state_fallback |= home_uses_state | (home_falls_to_center & center_uses_state)
     cc_state_fallback &= ~cc_national
     medicare = np.asarray(sim.calculate("hr1428_medicare_member", year)).astype(bool)
     ma_county = county.isin(t.ma_pd_county.index)
     ma_state = np.isin(state, t.ma_pd_state.index)
     non_esi = np.asarray(sim.calculate("hr1428_non_esi_member", year)).astype(bool)
     premium = np.asarray(sim.calculate("hr1428_benchmark_premium", year))
+    cc_s, cc_n = share_pair(cc_state_fallback, cc_national, child)
+    ma_s, ma_n = share_pair(~ma_county & ma_state, ~ma_county & ~ma_state, medicare)
     return {
-        "child_care_members_on_state_price": share(cc_state_fallback, child),
-        "child_care_members_on_national_price": share(cc_national, child),
-        "medicare_members_on_state_ma_pd_price": share(~ma_county & ma_state, medicare),
-        "medicare_members_with_no_ma_pd_price": share(~ma_county & ~ma_state, medicare),
+        "child_care_members_on_state_price": cc_s,
+        "child_care_members_on_national_price": cc_n,
+        "medicare_members_on_state_ma_pd_price": ma_s,
+        "medicare_members_with_no_ma_pd_price": ma_n,
         "non_esi_members_with_zero_benchmark_premium": share(premium <= 0, non_esi),
     }
 
@@ -512,37 +580,42 @@ def small_gap(n: int, min_cell: int) -> bool:
 
 @lru_cache(maxsize=8)
 def _integer_contrasts(m: int) -> np.ndarray:
-    """All reduced nonzero integer contrast vectors in {-2, -1, 0, 1, 2}^m
-    (up to sign and GCD)."""
+    """All reduced nonzero integer contrast vectors in {-3, -2, -1, 0, 1, 2, 3}^m
+    (up to sign and GCD), normalized to unit L2 norm."""
     rows = []
-    for vec in product((-2, -1, 0, 1, 2), repeat=m):
+    for vec in product((-3, -2, -1, 0, 1, 2, 3), repeat=m):
         nz = [x for x in vec if x != 0]
         if not nz or nz[0] < 0:
             continue
         if math.gcd(*(abs(x) for x in nz)) != 1:
             continue
-        rows.append(vec)
+        v = np.asarray(vec, dtype=float)
+        rows.append(v / float(np.linalg.norm(v)))
     return np.asarray(rows, dtype=float)
 
 
-def _nullspace_vectors(rows: np.ndarray) -> list[np.ndarray]:
-    """Exact orthogonal vectors to every (m - 1)-tuple of ``rows`` (m in 2..4)."""
+def _nullspace_vectors(rows: np.ndarray, tuples=None) -> list[np.ndarray]:
+    """Exact orthogonal unit vectors to (m - 1)-tuples of ``rows`` (m in 2..4)."""
     m = rows.shape[1]
     out: list[np.ndarray] = []
     if m == 2:
-        for r in rows:
+        idx_iter = [(i,) for i in range(len(rows))] if tuples is None else tuples
+        for (i,) in idx_iter:
+            r = rows[i]
             c = np.array([-r[1], r[0]], dtype=float)
             n = float(np.linalg.norm(c))
             if n > 1e-12:
                 out.append(c / n)
     elif m == 3:
-        for i, j in combinations(range(len(rows)), 2):
+        idx_iter = combinations(range(len(rows)), 2) if tuples is None else tuples
+        for i, j in idx_iter:
             c = np.cross(rows[i], rows[j])
             n = float(np.linalg.norm(c))
             if n > 1e-12:
                 out.append(c / n)
     elif m == 4:
-        for i, j, k in combinations(range(len(rows)), 3):
+        idx_iter = combinations(range(len(rows)), 3) if tuples is None else tuples
+        for i, j, k in idx_iter:
             sub = rows[[i, j, k]]
             c = np.array(
                 [
@@ -559,30 +632,47 @@ def _nullspace_vectors(rows: np.ndarray) -> list[np.ndarray]:
     return out
 
 
+def _unique_unit_directions(matrix: np.ndarray) -> np.ndarray:
+    """Project nonzero rows onto the unit sphere (canonical sign) and return
+    distinct directions sorted by descending frequency so collinear families
+    collapse to one representative direction."""
+    norms = np.linalg.norm(matrix, axis=1)
+    nz = norms > 1e-12
+    if not np.any(nz):
+        return np.empty((0, matrix.shape[1]), dtype=float)
+    unit = matrix[nz] / norms[nz, None]
+    # Canonicalize sign: first entry with |v| > 1e-9 is positive.
+    first_nz = np.argmax(np.abs(unit) > 1e-9, axis=1)
+    signs = np.where(unit[np.arange(len(unit)), first_nz] < 0, -1.0, 1.0)
+    unit = unit * signs[:, None]
+    rounded = np.round(unit, 7)
+    _, idx, freq = np.unique(rounded, axis=0, return_index=True, return_counts=True)
+    order = np.argsort(-freq)
+    return unit[idx[order]]
+
+
 def _has_small_linear_contrast(matrix: np.ndarray, min_cell: int) -> bool:
     """True when any checked linear combination of published run totals
-    (including single-run totals, pairwise differences, multi-run contrasts
-    such as B - A - H + baseline, and hyperplanes spanned by frequent rows)
-    rests on between 1 and ``min_cell`` - 1 households."""
+    (reduced integer contrasts plus hyperplanes spanned by projective unit
+    directions) rests on between 1 and ``min_cell`` - 1 households."""
     m = matrix.shape[1]
-    # 1. Exhaustive reduced small-integer contrasts in {-2, -1, 0, 1, 2}^m.
-    contrasts = _integer_contrasts(m)
-    counts = np.sum(np.abs(matrix @ contrasts.T) > 1e-6, axis=0)
-    if any(small_gap(int(n), min_cell) for n in counts):
-        return True
-    # 2. Arbitrary real-valued hyperplanes spanned by frequent distinct rows
-    #    (catches non-integer linear relations such as factor multiples).
+    row_tol = np.maximum(1e-6, 1e-9 * np.linalg.norm(matrix, axis=1))
+    candidates = [_integer_contrasts(m)]
     if m >= 2:
-        rounded = np.round(matrix, 6)
-        uniq, idx, freq = np.unique(rounded, axis=0, return_index=True, return_counts=True)
-        order = np.argsort(-freq)
-        top = matrix[idx[order[: min(len(order), 15)]]]
-        row_tol = np.maximum(1e-6, 1e-9 * np.linalg.norm(matrix, axis=1))
-        for c in _nullspace_vectors(top):
-            n = int(np.sum(np.abs(matrix @ c) > row_tol))
-            if small_gap(n, min_cell):
-                return True
-    return False
+        dirs = _unique_unit_directions(matrix)
+        if len(dirs) >= m - 1:
+            if len(dirs) <= 25:
+                vecs = _nullspace_vectors(dirs)
+            else:
+                vecs = _nullspace_vectors(dirs[:18])
+                rng = np.random.default_rng(0)
+                sampled = [tuple(rng.choice(len(dirs), size=m - 1, replace=False)) for _ in range(400)]
+                vecs.extend(_nullspace_vectors(dirs, tuples=sampled))
+            if vecs:
+                candidates.append(np.asarray(vecs, dtype=float))
+    all_c = np.vstack(candidates)
+    counts = np.sum(np.abs(matrix @ all_c.T) > row_tol[:, None], axis=0)
+    return any(small_gap(int(n), min_cell) for n in counts)
 
 
 def reach_tables(runs: dict[str, dict], reps: int, min_cell: int) -> dict:
@@ -660,9 +750,21 @@ def total_cell(value, unit: str) -> str:
     return "withheld" if value is None else fmt_total(value, unit)
 
 
-def measure_gap(unit: dict) -> float:
-    values = [unit[k] for k in ("mean_ratio_unit_weighted", "mean_ratio_person_weighted", "ratio_of_totals")]
-    return max(values) - min(values)
+def measure_gap(unit: dict) -> float | None:
+    values = [
+        unit[k]
+        for k in ("mean_ratio_unit_weighted", "mean_ratio_person_weighted", "ratio_of_totals")
+        if unit[k] is not None
+    ]
+    return (max(values) - min(values)) if len(values) >= 2 else None
+
+
+def fmt_ratio_se(value, se) -> str:
+    return "withheld" if value is None else f"{value:.3f} (SE {se:.3f})"
+
+
+def fmt_ratio2(value) -> str:
+    return "withheld" if value is None else f"{value:.2f}"
 
 
 def state_list(unit: dict, states: list[str]) -> str:
@@ -690,6 +792,17 @@ def fmt_dollars(value) -> str:
 
 def markdown(result: dict) -> str:
     s, t, info = result["spm_unit"], result["tax_unit"], result["sample"]
+    headline_str = (
+        "withheld"
+        if s["mean_ratio_unit_weighted"] is None
+        else f"{s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})"
+    )
+    gap = measure_gap(s)
+    gap_note = (
+        f"; the shown measures below differ by at most {gap:.3f} for SPM units"
+        if gap is not None
+        else ""
+    )
     lines = [
         f"# H.R. 1428 household line: Microcosm sample, {result['year']}",
         "",
@@ -711,10 +824,10 @@ def markdown(result: dict) -> str:
         "",
         "## The line against today's guideline",
         "",
-        f"**Headline: {s['mean_ratio_unit_weighted']:.2f} (SE {s['mean_ratio_unit_weighted_se']:.2f})**, "
+        f"**Headline: {headline_str}**, "
         "the mean of each SPM unit's line divided by today's guideline for its size, weighted by SPM units. "
-        "It is the measure the script logged from its first full-sample run (commit 2182a0b); the three "
-        f"measures below differ by at most {measure_gap(s):.3f} for SPM units. The line uses an other basic goods factor of "
+        f"It is the measure the script logged from its first full-sample run (commit 2182a0b){gap_note}. "
+        "The line uses an other basic goods factor of "
         f"{result['line_parameters']['other_basic_goods_factor']} on (I) and (II); the bill's minimum is 1.2. "
         f"Fiscal Lab's central line is about {FLAT_FACTOR} x the guideline nationally; its 1.54-2.54 is "
         "an uncertainty range (the low and high ends of its basket in each State), not a spread across "
@@ -729,7 +842,7 @@ def markdown(result: dict) -> str:
         ("ratio_of_totals", "Ratio of weighted totals"),
     ):
         lines.append(
-            f"| {label} | {s[key]:.3f} (SE {s[key + '_se']:.3f}) | {t[key]:.3f} (SE {t[key + '_se']:.3f}) |"
+            f"| {label} | {fmt_ratio_se(s[key], s[key + '_se'])} | {fmt_ratio_se(t[key], t[key + '_se'])} |"
         )
     lines.append(
         f"| Share at the floor (today's guideline) | {fmt_share(s['share_at_floor_unit_weighted'])} "
@@ -741,7 +854,7 @@ def markdown(result: dict) -> str:
     )
     for p in ("p10", "p25", "p50", "p75", "p90"):
         lines.append(
-            f"| Ratio, {p} | {s['percentiles_unit_weighted'][p]:.2f} | {t['percentiles_unit_weighted'][p]:.2f} |"
+            f"| Ratio, {p} | {fmt_ratio2(s['percentiles_unit_weighted'][p])} | {fmt_ratio2(t['percentiles_unit_weighted'][p])} |"
         )
     lines += [
         "",
@@ -845,10 +958,11 @@ def markdown(result: dict) -> str:
             f"Across all programs, {net['households']} sample households "
             f"({net_share}) have a different net income under B than "
             "under A. Programs whose benefits do not reach a listed total or net income would not show here. "
-            "Each sampled household carries about the same weight, so neither a published total nor the gap "
-            f"between two totals in this table rests on fewer than {result['min_cell']} sample households: "
-            "a total is withheld when it has fewer than that many nonzero sample households or differs from "
-            "a published total to its left on fewer, and B - A is shown only when A and B both are. "
+            "Each sampled household carries about the same weight, so neither a published total nor any "
+            f"checked pairwise difference or multi-run linear contrast in this table rests on fewer than {result['min_cell']} "
+            "sample households: a total is withheld when publishing it alongside totals to its left would "
+            "allow a total, pairwise difference, or multi-run contrast to isolate fewer than that many "
+            "sample households, and B - A is shown only when A and B both are. "
             "The last column counts the households whose total differs between A and B.",
             "",
             "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
@@ -886,6 +1000,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.min_cell < 1:
         parser.error("--min-cell must be at least 1")
+    if args.bootstrap < 2:
+        parser.error("--bootstrap must be at least 2")
     if args.households < args.min_cell:
         parser.error("--households must be at least --min-cell")
     if args.households > 3000:
@@ -969,7 +1085,7 @@ def main() -> None:
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     stem = f"{args.out}_{args.year}"
-    json_text = json.dumps(result, indent=2) + "\n"
+    json_text = json.dumps(result, indent=2, allow_nan=False) + "\n"
     md_text = markdown(result)
     Path(f"{stem}.json").write_text(json_text)
     Path(f"{stem}.md").write_text(md_text)

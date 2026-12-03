@@ -75,8 +75,9 @@ Weekly, full-time, median market-rate price for one child, in nominal
 dollars of the row's `study_year`, before any subsidy. The report converts
 every reported price mode to weekly (p. 10): hourly x 40, half-day x 10,
 daily x 5, monthly x 12/52, yearly / 52. An annual price is weekly x 52
-(inferred from that table; the bill names no unit). No price index is
-applied; the table keeps each county's study-year dollars.
+(inferred from that table; the bill names no unit). The county table keeps
+each county's study-year dollars; the state table CPI-U-normalizes each
+state's county rows to its modal `study_year` before taking the median.
 
 ### Method
 
@@ -85,10 +86,14 @@ applied; the table keeps each county's study-year dollars.
    `MCINFANT`, and take all six prices from that same year. A missing value
    in that year (mostly family child care) stays empty; the script does not
    borrow another year's value.
-3. State table: for each state, the unweighted median across that state's
-   county rows of each price (counties missing a price are skipped for that
-   price), and the modal `study_year` of its county rows (ties would go to
-   the later year; none occur). Medians are rounded to 0.001.
+3. State table: for each state, compute the modal `study_year` of its county
+   rows (ties would go to the later year; none occur), normalize each county
+   row's prices to that modal `study_year` using `policyengine_us`'s annual
+   CPI-U series (`gov.hhs.uprating` from 2022, 12-month mean of
+   `gov.bls.cpi.cpi_u` for earlier years — the same series `reform.py` uses),
+   and take the unweighted median across that state's county rows for each
+   price (counties missing a price are skipped for that price). Medians are
+   rounded to 0.001.
 4. Counties with no `MCINFANT` in any year get no row.
 
 ## Results
@@ -235,10 +240,12 @@ Hawaii (Kauai, 1, 37). Microcosm has no Puerto Rico households; the table's
   `MFCCINFANT` (146 `MFCCTODDLER`, 144 `MFCCPRESCHOOL`), 82 of them the
   Mississippi rows. Those cells stay empty rather than borrowing another
   year.
-- State medians are unweighted across counties, not population-weighted,
-  and mix study years where a state's counties differ (Missouri's row,
-  labelled 2018, mixes 2016, 2018 and 2020; 44 of Illinois' 102 counties
-  are 2020).
+- State medians are unweighted across counties, not population-weighted.
+  Where a state's counties have different study years (for example,
+  Missouri's 21 priced counties span 2016, 2018 and 2020, and 44 of
+  Illinois' 102 counties are 2020), the builder CPI-U-normalizes each county
+  row to the state's modal `study_year` before taking the median so nominal
+  dollars from different years are never mixed.
 - 693 county rows (23.2 percent) come from State-years that Appendix B
   (pp. 49-50) lists as excluded: AK 2022, AR 2021, KS 2022, KY 2022, LA
   2022, MI 2022, MO 2020, MT 2022, PA 2020, SC 2022, VT 2021 and WV 2022.

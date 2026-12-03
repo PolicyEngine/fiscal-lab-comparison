@@ -735,6 +735,9 @@ class hr1428_spm_unit_guideline(Variable):
 # Overrides of PolicyEngine's guideline readers
 # ---------------------------------------------------------------------------
 
+from policyengine_us.variables.gov.aca.eligibility.aca_magi_fraction import (  # noqa: E402
+    aca_magi_fraction as _base_aca_magi_fraction,
+)
 from policyengine_us.variables.gov.hhs.medicaid.eligibility.categories.medicaid_optional_senior_or_disabled_income_limit import (  # noqa: E402
     medicaid_optional_senior_or_disabled_income_limit as _base_senior_limit,
 )
@@ -900,6 +903,26 @@ def _tax_unit_fpg(tax_unit, period, parameters):
     )
 
 
+def _aca_magi_fraction(tax_unit, period, parameters):
+    """ACA MAGI as a fraction of the prior calendar year's poverty line
+    (26 U.S.C. 36B), evaluating the current-year tax unit's household
+    characteristics (county, size, ages, coverage) on the prior year's price
+    schedule."""
+    price_year = period.last_year.start.year
+    if not in_effect(parameters, price_year):
+        return _base_aca_magi_fraction.formula(tax_unit, period, parameters)
+    magi = max_(0, tax_unit("aca_magi", period))
+    fpg = program_line(
+        parameters,
+        price_year,
+        tax_unit.household("county_fips", period),
+        tax_unit.household("state_group_str", period),
+        tax_unit("tax_unit_size", period),
+        _unit_members_at_vintage(tax_unit, period, parameters, price_year),
+    )
+    return np.floor(100 * magi / fpg) / 100
+
+
 def _snap_line_monthly(spm_unit, period, parameters, size, members) -> np.ndarray:
     year = _snap_year(period)
     return (
@@ -1021,9 +1044,12 @@ def _wic_income_limit(spm_unit, period, parameters):
 
 def _magi_medicaid_sum(person, period, values: np.ndarray) -> np.ndarray:
     """Sum a person-level quantity over each applicant's MAGI Medicaid
-    household, mirroring ``medicaid_household_size`` and
-    ``medicaid_household_income`` (cohabitating separate spouses, non-filer
-    family rules, and externally claimed dependents)."""
+    household, mirroring ``medicaid_household_size`` (cohabitating separate
+    spouses included for every member of the tax unit, non-filer family rules,
+    and externally claimed dependents). Note that installed
+    ``medicaid_household_income`` has a pre-existing upstream nuance where an
+    ordinary dependent's numerator can omit a cohabitating separate spouse's
+    income; this denominator helper follows ``medicaid_household_size``."""
     val = np.asarray(values, dtype=float)
     child_age_eligible = person("medicaid_non_filer_child_age_eligible", period)
     non_filer_rules = person("medicaid_uses_non_filer_rules", period)
@@ -1134,6 +1160,11 @@ PATCHED = {
     # name: (base class, new formula, what it does)
     "spm_unit_fpg": (_base_spm_unit_fpg, _spm_unit_fpg, "SPM unit's line at its size"),
     "tax_unit_fpg": (_base_tax_unit_fpg, _tax_unit_fpg, "Tax unit's line at its size"),
+    "aca_magi_fraction": (
+        _base_aca_magi_fraction,
+        _aca_magi_fraction,
+        "ACA MAGI over the current-year tax unit's line priced on the prior-year schedule",
+    ),
     "snap_fpg": (_base_snap_fpg, _snap_fpg, "SNAP unit's line, October 1 vintage"),
     "snap_standard_deduction": (
         _base_snap_standard_deduction,

@@ -13,9 +13,12 @@ full-time median prices from that year:
 - family child care (home-based): ``MFCCINFANT``, ``MFCCTODDLER``,
   ``MFCCPRESCHOOL``
 
-Prices stay in weekly nominal dollars of each county's study year. Missing
-values stay empty. The state table holds the unweighted median across a
-state's county rows of each price and the modal study year.
+County prices stay in weekly nominal dollars of each county's study year.
+Missing values stay empty. For the state table, each state's county rows are
+first normalized by BLS CPI-U annual averages (``policyengine_us``
+``gov.bls.cpi.cpi_u``) to the state's modal study year, then aggregated by
+unweighted median across counties so mixed study years are never combined in
+nominal dollars.
 
 Usage:
     python -I ndcp_child_care.py --xlsx NDCP2022.xlsx \
@@ -201,13 +204,35 @@ def modal_year(years: pd.Series) -> int:
     return int(max(top))
 
 
-def state_table(county: pd.DataFrame) -> pd.DataFrame:
-    grouped = county.groupby("state", sort=True)
-    out = grouped[list(PRICE_COLUMNS)].median()
-    out.insert(0, "study_year", grouped["study_year"].agg(modal_year))
-    out = out.reset_index()
-    for name in PRICE_COLUMNS:
-        out[name] = out[name].round(3)
+def cpi_u_annual(years: set[int]) -> dict[int, float]:
+    """Annual CPI-U averages matching ``hr1428_line.reform.cpi_u_annual``:
+    ``gov.hhs.uprating`` from 2022, and the 12-month average of
+    ``gov.bls.cpi.cpi_u`` for earlier years."""
+    from policyengine_us import CountryTaxBenefitSystem
+
+    params = CountryTaxBenefitSystem().parameters
+    out: dict[int, float] = {}
+    for y in sorted(years):
+        if y >= 2022:
+            out[y] = float(params(f"{y}-01-01").gov.hhs.uprating)
+        else:
+            months = [float(params(f"{y}-{m:02d}-01").gov.bls.cpi.cpi_u) for m in range(1, 13)]
+            out[y] = sum(months) / len(months)
+    return out
+
+
+def state_table(county: pd.DataFrame, cpi: dict[int, float] | None = None) -> pd.DataFrame:
+    if cpi is None:
+        cpi = cpi_u_annual(set(county["study_year"].astype(int).unique()))
+    rows = []
+    for state, group in county.groupby("state", sort=True):
+        target_year = modal_year(group["study_year"])
+        target_cpi = cpi[target_year]
+        factors = group["study_year"].astype(int).map(lambda y: target_cpi / cpi[y])
+        normalized = group[list(PRICE_COLUMNS)].mul(factors, axis=0)
+        medians = normalized.median().round(3)
+        rows.append({"state": state, "study_year": target_year, **medians.to_dict()})
+    out = pd.DataFrame(rows)
     return out[STATE_OUTPUT_COLUMNS]
 
 

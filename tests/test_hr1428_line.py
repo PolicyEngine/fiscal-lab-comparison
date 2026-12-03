@@ -347,9 +347,9 @@ def test_lagged_lines_use_current_snapshot_with_lagged_prices(systems):
 
 
 def test_aca_onset_in_2031_and_mo_chip_two_vintages(systems, baseline_system):
-    # ACA reads tax_unit_fpg in period.last_year, so the household line does
-    # not move aca_magi_fraction in 2030 (reads 2029) and switches on in 2031
-    # (reads 2030).
+    # ACA uses the prior year's price schedule (26 U.S.C. 36B), so the
+    # household line does not move aca_magi_fraction in 2030 (2029 prices) and
+    # switches on in 2031 (2030 prices).
     aca_sit = situation({"adult": {"age": 40, "employment_income": 35_000}})
     reformed, base = run(systems(), aca_sit), run(baseline_system, aca_sit)
     assert float(reformed.calculate("aca_magi_fraction", "2030")[0]) == pytest.approx(
@@ -357,6 +357,45 @@ def test_aca_onset_in_2031_and_mo_chip_two_vintages(systems, baseline_system):
     )
     assert float(reformed.calculate("aca_magi_fraction", "2031")[0]) < float(
         base.calculate("aca_magi_fraction", "2031")[0]
+    )
+
+    # Mover and coverage-change test: two identical 2031 filers in Los Angeles
+    # (06037, age 45, no ESI) must get the exact same 2031 aca_magi_fraction
+    # even when one lived in Alameda (06001) with ESI in 2030.
+    mover_sit = {
+        "people": {
+            "adult": {
+                "age": {"2029": 43, "2030": 44, "2031": 45},
+                "has_esi": {"2029": True, "2030": True, "2031": False},
+                "employment_income": {"2029": 50_000, "2030": 50_000, "2031": 50_000},
+            }
+        },
+        "tax_units": {"t": {"members": ["adult"]}},
+        "spm_units": {"s": {"members": ["adult"]}},
+        "families": {"f": {"members": ["adult"]}},
+        "marital_units": {"m": {"members": ["adult"]}},
+        "households": {
+            "h": {
+                "members": ["adult"],
+                "state_code": {"2029": "CA", "2030": "CA", "2031": "CA"},
+                "county_fips": {"2029": "06001", "2030": "06001", "2031": LA},
+            }
+        },
+    }
+    stayer_sit = situation(
+        {"adult": {"age": 45, "has_esi": False, "employment_income": 50_000}},
+        county=LA,
+        state="CA",
+    )
+    sys_ref = systems()
+    mover_sim, stayer_sim = run(sys_ref, mover_sit), run(sys_ref, stayer_sit)
+    assert float(mover_sim.calculate("aca_magi_fraction", "2031")[0]) == pytest.approx(
+        float(stayer_sim.calculate("aca_magi_fraction", "2031")[0]), rel=1e-6
+    )
+    # Confirm 2030 tax_unit_fpg genuinely differs between the two households,
+    # so relying on tax_unit_fpg(period.last_year) would have failed this check.
+    assert float(mover_sim.calculate("tax_unit_fpg", "2030")[0]) != pytest.approx(
+        float(stayer_sim.calculate("tax_unit_fpg", "2030")[0]), rel=1e-3
     )
 
     # Missouri CHIP premium uses two guideline vintages in 2031-01..2031-06:
@@ -450,6 +489,110 @@ def test_magi_medicaid_prices_cohabitating_separate_spouses_equally(systems, bas
     old_line = float(hr.guideline(baseline_system.parameters, 2031, np.array(["CONTIGUOUS_US"]), np.array([2]))[0])
     assert float(va_new[0]) == pytest.approx(float(va_new[1]), rel=1e-6)
     assert float(va_new[0]) * expected_line == pytest.approx(float(va_old[0]) * old_line, rel=1e-5)
+
+
+def test_magi_medicaid_non_filer_and_external_claimant(systems):
+    def each_year(value):
+        return {str(y): value for y in YEARS}
+
+    # 1. Non-filer family rules: parent + child in separate tax units where
+    # neither files; both fall under non-filer family rules and share the
+    # 2-person family line pricing both members.
+    non_filer_sit = {
+        "people": {
+            "parent": {
+                "age": each_year(32),
+                "has_esi": each_year(True),
+                "employment_income": each_year(4_000),
+                "is_parent": each_year(True),
+                "is_tax_unit_dependent": each_year(False),
+            },
+            "child": {
+                "age": each_year(6),
+                "has_esi": each_year(False),
+                "employment_income": each_year(0),
+                "is_tax_unit_dependent": each_year(False),
+            },
+        },
+        "tax_units": {
+            "tu_p": {"members": ["parent"], "tax_unit_is_filer": each_year(False)},
+            "tu_c": {"members": ["child"], "tax_unit_is_filer": each_year(False)},
+        },
+        "spm_units": {"s": {"members": ["parent", "child"]}},
+        "families": {"f": {"members": ["parent", "child"]}},
+        "marital_units": {"m0": {"members": ["parent"]}, "m1": {"members": ["child"]}},
+        "households": {
+            "h": {
+                "members": ["parent", "child"],
+                "state_code": each_year("CA"),
+                "county_fips": each_year(LA),
+            }
+        },
+    }
+    system = systems()
+    nf_sim = run(system, non_filer_sit)
+    assert list(nf_sim.calculate("medicaid_uses_non_filer_rules", "2031").astype(bool)) == [True, True]
+    assert list(nf_sim.calculate("medicaid_household_size", "2031")) == [2, 2]
+    nf_both = {
+        c: float(np.sum(nf_sim.calculate(f"hr1428_{c}_cost", "2031"))) for c in hr.MEMBER_COMPONENTS
+    }
+    nf_line = hr.program_line(
+        system.parameters, 2031, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([2]),
+        lambda c: np.array([nf_both[c]]),
+    )[0]
+    nf_levels = nf_sim.calculate("medicaid_income_level", "2031")
+    nf_income = nf_sim.calculate("medicaid_household_income", "2031")
+    for idx in (0, 1):
+        assert float(nf_levels[idx]) == pytest.approx(float(nf_income[idx]) / nf_line, rel=1e-5)
+
+    # 2. Externally claimed dependent: parent claims a dependent who sits in a
+    # separate tax unit; both the parent and the dependent get the 2-person
+    # claimant MAGI Medicaid line pricing both individuals.
+    ext_sit = {
+        "people": {
+            "parent": {
+                "age": each_year(40),
+                "has_esi": each_year(True),
+                "employment_income": each_year(30_000),
+            },
+            "dep": {
+                "age": each_year(16),
+                "has_esi": each_year(False),
+                "employment_income": each_year(0),
+                "claimed_as_dependent_on_another_return": each_year(True),
+                "medicaid_claiming_tax_unit_id": each_year(1),
+            },
+        },
+        "tax_units": {
+            "tu_p": {"members": ["parent"], "tax_unit_id": each_year(1)},
+            "tu_d": {"members": ["dep"], "tax_unit_id": each_year(2)},
+        },
+        "spm_units": {"s": {"members": ["parent", "dep"]}},
+        "families": {"f": {"members": ["parent", "dep"]}},
+        "marital_units": {"m0": {"members": ["parent"]}, "m1": {"members": ["dep"]}},
+        "households": {
+            "h": {
+                "members": ["parent", "dep"],
+                "state_code": each_year("CA"),
+                "county_fips": each_year(LA),
+            }
+        },
+    }
+    ext_sim = run(system, ext_sit)
+    assert bool(ext_sim.calculate("medicaid_has_known_claiming_tax_unit", "2031")[1])
+    assert not bool(ext_sim.calculate("medicaid_uses_non_filer_rules", "2031")[1])
+    assert list(ext_sim.calculate("medicaid_household_size", "2031")) == [2, 2]
+    ext_both = {
+        c: float(np.sum(ext_sim.calculate(f"hr1428_{c}_cost", "2031"))) for c in hr.MEMBER_COMPONENTS
+    }
+    ext_line = hr.program_line(
+        system.parameters, 2031, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([2]),
+        lambda c: np.array([ext_both[c]]),
+    )[0]
+    ext_levels = ext_sim.calculate("medicaid_income_level", "2031")
+    ext_income = ext_sim.calculate("medicaid_household_income", "2031")
+    for idx in (0, 1):
+        assert float(ext_levels[idx]) == pytest.approx(float(ext_income[idx]) / ext_line, rel=1e-5)
 
 
 # ---------------------------------------------------------------------------
@@ -809,6 +952,10 @@ def test_committed_tables():
     assert not {"IN", "NM"} & set(tables.child_care_state.index)
     center = [c for c in tables.child_care_state.columns if c.startswith("center_")]
     assert tables.child_care_state[center].notna().all().all()
+    # Mixed-year State medians (AK, MO) reflect CPI-U-normalized county prices
+    # in the State's modal study year, not raw mixed-year nominal medians.
+    assert float(tables.child_care_state.loc["AK", "center_infant_weekly"]) == pytest.approx(314.268, abs=0.05)
+    assert float(tables.child_care_state.loc["MO", "center_infant_weekly"]) == pytest.approx(108.663, abs=0.05)
     # Alaska has no MA-PD plan with drug coverage in 2027 and gets $0.
     assert "AK" not in tables.ma_pd_state.index
     # Aggregate-only rule: committed CMS CSV carries no individual plan-segment ID.

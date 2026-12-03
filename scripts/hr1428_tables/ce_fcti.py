@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -97,12 +98,31 @@ FMLI_COLS = [
 ]
 
 
+# sha256 of each intrvw{pk}.zip as logged at download (docs/hr1428_sources/ce.md).
+EXPECTED_SHA256 = {
+    "20": "de226eaf9b18eb4721e8aca385c94101b8061a74decc5b9f52667c29cf01ba8a",
+    "21": "9b449829fd10ee71227a3de044e6b6d67e568cc7c02a759dda14e4b0278697f0",
+    "22": "c99a2f47c0084b7a88812b34c56a1a288be2798ff010b2b59dcf87e072773e17",
+    "23": "97e9a17edeee28e77a3fd5a7d874e5f4b9034222be204e25b0d902f4c82235ac",
+    "24": "421ec90c2b8469c10f91eac27988f65f5d09fcfa9944e5069bb00b5460677f26",
+    "25": "d68d09c237cd14a1c6992f902f972662b40d283e63877e90932a17f5674c2038",
+}
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def crc32(path: Path) -> int:
+    c = 0
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            c = zlib.crc32(chunk, c)
+    return c & 0xFFFFFFFF
 
 
 def extract_member(raw_dir: Path, extract_dir: Path, pk: str, name: str) -> Path:
@@ -113,7 +133,7 @@ def extract_member(raw_dir: Path, extract_dir: Path, pk: str, name: str) -> Path
     dest = dest_dir / name
     with zipfile.ZipFile(zpath) as z:
         info = z.getinfo(member)
-        if dest.exists() and dest.stat().st_size == info.file_size:
+        if dest.exists() and dest.stat().st_size == info.file_size and crc32(dest) == info.CRC:
             return dest
         dest_dir.mkdir(parents=True, exist_ok=True)
         with z.open(info) as src, open(dest, "wb") as out:
@@ -261,7 +281,10 @@ def main() -> int:
     print("sha256 of inputs:")
     for pk in sorted({pk for pk, _ in QUARTERS} | {pk for pk, _ in X_ALTERNATES.values()}):
         p = raw_dir / f"intrvw{pk}.zip"
-        print(f"  {p.name} {p.stat().st_size} {sha256(p)}")
+        digest = sha256(p)
+        print(f"  {p.name} {p.stat().st_size} {digest}")
+        if digest != EXPECTED_SHA256[pk]:
+            sys.exit(f"{p.name} sha256 differs from the logged download")
 
     cpi, n_months = cpi_u_annual()
     print("CPI-U annual averages (policyengine_us gov.bls.cpi.cpi_u):")

@@ -15,12 +15,12 @@
   "bootstrap_reps": 500,
   "spm_unit": {
     "units": 3139,
-    "mean_ratio_unit_weighted": 1.977820521288629,
-    "mean_ratio_unit_weighted_se": 0.01067099740707698,
-    "mean_ratio_person_weighted": 1.9711537882496444,
-    "mean_ratio_person_weighted_se": 0.011465980565207697,
-    "ratio_of_totals": 1.9736037978363283,
-    "ratio_of_totals_se": 0.011211468109810647,
+    "mean_ratio_unit_weighted": 1.9778388165503968,
+    "mean_ratio_unit_weighted_se": 0.010671270596883765,
+    "mean_ratio_person_weighted": 1.9711784036551476,
+    "mean_ratio_person_weighted_se": 0.011465450027245302,
+    "ratio_of_totals": 1.973625765863397,
+    "ratio_of_totals_se": 0.011210525085036572,
     "percentiles_unit_weighted": {
       "p10": 1.3078361077514153,
       "p25": 1.5284961199713714,
@@ -39,17 +39,17 @@
       "2": {
         "units": 1197,
         "sample_households": 1195,
-        "mean_ratio_unit_weighted": 1.8775376570612046
+        "mean_ratio_unit_weighted": 1.8775502668197137
       },
       "3": {
         "units": 548,
         "sample_households": 547,
-        "mean_ratio_unit_weighted": 2.115506115012343
+        "mean_ratio_unit_weighted": 2.115524443593897
       },
       "4": {
         "units": 451,
         "sample_households": 451,
-        "mean_ratio_unit_weighted": 1.9335359686108444
+        "mean_ratio_unit_weighted": 1.9335911586639976
       },
       "5": {
         "units": 205,
@@ -59,7 +59,7 @@
       "6": {
         "units": 73,
         "sample_households": 73,
-        "mean_ratio_unit_weighted": 1.9424023627268658
+        "mean_ratio_unit_weighted": 1.9425032295698288
       },
       "7": {
         "units": 23,
@@ -78,15 +78,15 @@
       }
     },
     "components_mean_dollars_unit_weighted": {
-      "fcti": 17087.401926242375,
-      "housing": 26411.978573179043,
-      "child_care": 2029.1543610345807,
-      "esi": 499.6885303622218,
-      "non_esi": 9503.891033797163,
-      "medicare": 350.3083292903553
+      "fcti": null,
+      "housing": null,
+      "child_care": null,
+      "esi": null,
+      "non_esi": null,
+      "medicare": null
     },
-    "guideline_mean_dollars_unit_weighted": null,
-    "line_mean_dollars_unit_weighted": null,
+    "guideline_mean_dollars_unit_weighted": 28316.361951624735,
+    "line_mean_dollars_unit_weighted": 55885.90234375,
     "share_housing_zero_unit_weighted": 0.0,
     "by_state": {
       "AK": {
@@ -236,8 +236,8 @@
       "MO": {
         "sample_households": 54,
         "person_weight_share": 0.015905530786841787,
-        "mean_ratio_person_weighted": 1.6822473499218222,
-        "se": 0.05907643285321803
+        "mean_ratio_person_weighted": 1.6837949503026777,
+        "se": 0.059232231556815174
       },
       "MS": {
         "sample_households": 27,
@@ -422,12 +422,12 @@
   },
   "tax_unit": {
     "units": 4027,
-    "mean_ratio_unit_weighted": 2.0165478423962124,
-    "mean_ratio_unit_weighted_se": 0.011088646536182613,
-    "mean_ratio_person_weighted": 2.008006418500308,
-    "mean_ratio_person_weighted_se": 0.011480191583947509,
-    "ratio_of_totals": 2.011796511810586,
-    "ratio_of_totals_se": 0.011457864257958524,
+    "mean_ratio_unit_weighted": 2.016562104342552,
+    "mean_ratio_unit_weighted_se": 0.011089068056059305,
+    "mean_ratio_person_weighted": 2.008031033905812,
+    "mean_ratio_person_weighted_se": 0.011479861668524022,
+    "ratio_of_totals": 2.011816214527234,
+    "ratio_of_totals_se": 0.011456873218305822,
     "percentiles_unit_weighted": {
       "p10": 1.3280105322327944,
       "p25": 1.5668370689337807,
@@ -446,17 +446,17 @@
       "2": {
         "units": 1373,
         "sample_households": 1325,
-        "mean_ratio_unit_weighted": 1.9164764488010564
+        "mean_ratio_unit_weighted": 1.91648744215956
       },
       "3": {
         "units": 501,
         "sample_households": 499,
-        "mean_ratio_unit_weighted": 2.1660880344201545
+        "mean_ratio_unit_weighted": 2.1661080824491004
       },
       "4": {
         "units": 345,
         "sample_households": 345,
-        "mean_ratio_unit_weighted": 1.966562253057575
+        "mean_ratio_unit_weighted": 1.9666343510430004
       },
       "5": {
         "units": 133,
@@ -466,7 +466,7 @@
       "6": {
         "units": 37,
         "sample_households": 37,
-        "mean_ratio_unit_weighted": 1.885589052667229
+        "mean_ratio_unit_weighted": 1.8857880602572272
       },
       "7": {
         "units": 9,
@@ -632,8 +632,8 @@
       "MO": {
         "sample_households": 54,
         "person_weight_share": 0.015905530786841787,
-        "mean_ratio_person_weighted": 1.683884812280276,
-        "se": 0.05672303214027215
+        "mean_ratio_person_weighted": 1.6854324126611313,
+        "se": 0.05688437516493991
       },
       "MS": {
         "sample_households": 27,
@@ -836,7 +836,7 @@
           "baseline": 105134511371.0734,
           "flat": 121876385642.52974,
           "parametric": null,
-          "household_line": 124860929762.7562
+          "household_line": 124861820373.8226
         },
         "b_minus_a": null,
         "b_minus_a_se": null,
@@ -1059,15 +1059,15 @@
       "weighted_share": 0.31066665053367615
     }
   },
-  "generated_utc": "2026-12-03T19:25Z",
+  "generated_utc": "2026-12-03T20:10Z",
   "provenance": {
     "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
-    "git_commit": "3d5837ef377cb26a7f78614ed10d46ec63c106d1",
+    "git_commit": "770971df3a16839b8fb4285b10855b2f81902906",
     "git_dirty": false,
     "policyengine_us": "2.2.2"
   },
   "run": {
-    "seconds": 149.35333800315857,
-    "peak_rss_gb": 8.118206464
+    "seconds": 136.15301203727722,
+    "peak_rss_gb": 7.883456512
   }
 }

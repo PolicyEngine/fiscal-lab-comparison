@@ -54,12 +54,17 @@ from policyengine_us.model_api import (
     Variable,
     clip,
     max_,
+    select,
     where,
 )
 from policyengine_us.parameters.gov.hud.fmr import (
     available_fmr_years,
     fair_market_rents,
     nearest_fmr_year,
+)
+from policyengine_us.variables.gov.hhs.medicaid.income._claiming_tax_unit import (
+    medicaid_claiming_tax_unit_value,
+    medicaid_external_claimed_sum,
 )
 
 from .tables import CHILD_CARE_PRICES, get_tables
@@ -333,6 +338,188 @@ def program_line(parameters, when, county_fips, state_group, size, members) -> n
 # ---------------------------------------------------------------------------
 
 
+def _child_care_member(person, snapshot_period, price_year: int, parameters) -> np.ndarray:
+    p = _p(parameters, price_year)
+    return person("age", snapshot_period) < p.child_care.max_age
+
+
+def _child_care_cost(person, snapshot_period, price_year: int, parameters) -> np.ndarray:
+    """Child-care cost for ``person``'s attributes in ``snapshot_period``,
+    priced in ``price_year`` dollars. Each source (county, State, national) is
+    uprated from its own ``study_year`` before falling back so a field-wise
+    fallback never inflates a State price from the county's study year."""
+    t = get_tables()
+    p = _p(parameters, price_year)
+    age = person("age", snapshot_period)
+    county = pd.Index(
+        np.asarray(person.household("county_fips", snapshot_period)).astype(str)
+    ).str.zfill(5)
+    state = person.household("state_code_str", snapshot_period)
+    price_cols = list(CHILD_CARE_PRICES)
+
+    c_prices = _lookup(t.child_care_county[price_cols], county)
+    c_year = _lookup(t.child_care_county["study_year"], county)
+    c_uprated = c_prices * _cpi_ratio(
+        parameters, price_year, np.nan_to_num(c_year, nan=price_year)
+    )[:, None]
+
+    s_prices = _lookup(t.child_care_state[price_cols], state)
+    s_year = _lookup(t.child_care_state["study_year"], state)
+    s_uprated = s_prices * _cpi_ratio(
+        parameters, price_year, np.nan_to_num(s_year, nan=price_year)
+    )[:, None]
+
+    prices = np.where(np.isnan(c_uprated), s_uprated, c_uprated)
+    # No county or State row at all (Indiana, New Mexico): national median.
+    unpriced = np.isnan(c_year) & np.isnan(s_year)
+    if np.any(unpriced):
+        nat_year = int(t.child_care_national["study_year"])
+        nat_uprated = t.child_care_national[price_cols].to_numpy(dtype=float) * (
+            cpi_u_annual(parameters, price_year) / cpi_u_annual(parameters, nat_year)
+        )
+        prices[unpriced] = nat_uprated
+
+    col = {name: k for k, name in enumerate(price_cols)}
+    group = np.where(age < 2, "infant", np.where(age < 3, "toddler", "preschool"))
+
+    def price(setting):
+        out = np.full(len(age), np.nan)
+        for g in ("infant", "toddler", "preschool"):
+            pick = group == g
+            out[pick] = prices[pick, col[f"{setting}_{g}_weekly"]]
+        return out
+
+    center = price("center")
+    home = price("home")
+    share = float(p.child_care.center_share)
+    weekly = share * center + (1 - share) * np.where(np.isnan(home), center, home)
+    annual = weekly * WEEKS_IN_YEAR
+    member = _child_care_member(person, snapshot_period, price_year, parameters)
+    return where(member, np.nan_to_num(annual), 0.0)
+
+
+def _medicare_member(person, snapshot_period) -> np.ndarray:
+    return person("is_medicare_eligible", snapshot_period)
+
+
+def _esi_member(person, snapshot_period, price_year: int, parameters) -> np.ndarray:
+    p = _p(parameters, price_year).health
+    medicare = _medicare_member(person, snapshot_period)
+    esi = person("has_esi", snapshot_period)
+    return esi & (p.esi_and_medicare_in_both | ~medicare)
+
+
+def _non_esi_member(person, snapshot_period) -> np.ndarray:
+    medicare = _medicare_member(person, snapshot_period)
+    return ~person("has_esi", snapshot_period) & ~medicare
+
+
+def _meps(parameters, year: int, category: str) -> float:
+    t = get_tables()
+    ratio = moop_index(parameters, year) / moop_index(parameters, t.meps_price_year)
+    return t.meps_oop[category] * ratio
+
+
+def _benchmark_premium(person, snapshot_period, price_year: int, parameters) -> np.ndarray:
+    """Annual SLCSP for ``person``'s snapshot age and rating area, evaluated
+    on the ``price_year`` ACA schedule (identical to ``slcsp_age_0 *
+    slcsp_age_curve_multiplier * 12`` when ``price_year`` equals
+    ``snapshot_period.start.year``)."""
+    month = snapshot_period.first_month
+    if price_year == snapshot_period.start.year:
+        base = person.household("slcsp_age_0", month)
+        curve = person("slcsp_age_curve_multiplier", month)
+        return base * curve * MONTHS_IN_YEAR
+    p_aca = _at(parameters, price_year).gov.aca
+    state_code = person.household("state_code", month)
+    rating_area = person.household("slcsp_rating_area", month)
+    known = rating_area > 0
+    safe_rating_area = where(known, rating_area, 1)
+    base = where(known, p_aca.state_rating_area_cost[state_code][safe_rating_area], 0.0)
+
+    state_str = person.household("state_code_str", month)
+    age = person("monthly_age", month)
+    curves = p_aca.age_curves
+    curve = select(
+        [
+            state_str == "AL",
+            state_str == "DC",
+            state_str == "MA",
+            state_str == "MN",
+            state_str == "MS",
+            state_str == "NY",
+            state_str == "OR",
+            state_str == "UT",
+            state_str == "VT",
+        ],
+        [
+            curves.al.calc(age),
+            curves.dc.calc(age),
+            curves.ma.calc(age),
+            curves.mn.calc(age),
+            curves.ms.calc(age),
+            curves.ny.calc(age),
+            curves["or"].calc(age),
+            curves.ut.calc(age),
+            curves.vt,
+        ],
+        default=curves.default.calc(age),
+    )
+    return base * curve * MONTHS_IN_YEAR
+
+
+def _medicare_cost(person, snapshot_period, price_year: int, parameters) -> np.ndarray:
+    t = get_tables()
+    p = _p(parameters, price_year).health
+    county = person.household("county_fips", snapshot_period)
+    state = person.household("state_code_str", snapshot_period)
+    monthly = _county_then_state(t.ma_pd_county, t.ma_pd_state, county, state)
+    premium = np.nan_to_num(monthly) * MONTHS_IN_YEAR * (
+        cpi_u_annual(parameters, price_year) / cpi_u_annual(parameters, t.ma_pd_plan_year)
+    )
+    # PolicyEngine stores the Part B premium through 2026 without uprating.
+    part_b_year = min(price_year, 2026)
+    if price_year == snapshot_period.start.year:
+        base_part_b = person("base_part_b_premium", snapshot_period)
+    else:
+        base_part_b = float(_at(parameters, price_year).gov.hhs.medicare.part_b.base_premium) * MONTHS_IN_YEAR
+    part_b = base_part_b * (
+        moop_index(parameters, price_year) / moop_index(parameters, part_b_year)
+    )
+    cost = premium + where(p.include_part_b_premium, part_b, 0.0)
+    cost = cost + _meps(parameters, price_year, "medicare_advantage")
+    return where(_medicare_member(person, snapshot_period), cost, 0.0)
+
+
+def _person_component(person, snapshot_period, price_year: int, parameters, component: str):
+    """Return ``(member_mask, annual_cost)`` for ``person`` in ``snapshot_period``,
+    priced at ``price_year``. Uses the cached Person variables directly when
+    ``price_year == snapshot_period.start.year``."""
+    if price_year == snapshot_period.start.year:
+        return (
+            person(f"hr1428_{component}_member", snapshot_period),
+            person(f"hr1428_{component}_cost", snapshot_period),
+        )
+    if component == "child_care":
+        return (
+            _child_care_member(person, snapshot_period, price_year, parameters),
+            _child_care_cost(person, snapshot_period, price_year, parameters),
+        )
+    if component == "esi":
+        member = _esi_member(person, snapshot_period, price_year, parameters)
+        return member, where(member, _meps(parameters, price_year, "esi"), 0.0)
+    if component == "non_esi":
+        member = _non_esi_member(person, snapshot_period)
+        premium = _benchmark_premium(person, snapshot_period, price_year, parameters)
+        return member, where(member, premium + _meps(parameters, price_year, "marketplace"), 0.0)
+    if component == "medicare":
+        return (
+            _medicare_member(person, snapshot_period),
+            _medicare_cost(person, snapshot_period, price_year, parameters),
+        )
+    raise ValueError(f"unknown component {component!r}")
+
+
 class hr1428_child_care_member(Variable):
     value_type = bool
     entity = Person
@@ -340,8 +527,7 @@ class hr1428_child_care_member(Variable):
     label = "H.R. 1428: member under 5 priced for child care"
 
     def formula(person, period, parameters):
-        p = parameters(period).gov.contrib.hr1428_line
-        return person("age", period) < p.child_care.max_age
+        return _child_care_member(person, period, period.start.year, parameters)
 
 
 class hr1428_child_care_cost(Variable):
@@ -354,40 +540,12 @@ class hr1428_child_care_cost(Variable):
         "NDCP weekly full-time median for the county (the State median where "
         "the county has none, the national median where the State has none) "
         "for the member's age group (infant under 2, toddler 2, preschool "
-        "3-4), times 52, from the price's study year to this year by CPI-U."
+        "3-4), times 52, each source uprated from its own study year to this "
+        "year by CPI-U before falling back."
     )
 
     def formula(person, period, parameters):
-        t = get_tables()
-        p = parameters(period).gov.contrib.hr1428_line
-        age = person("age", period)
-        county = person.household("county_fips", period)
-        state = person.household("state_code_str", period)
-        columns = ["study_year", *CHILD_CARE_PRICES]
-        prices = _county_then_state(
-            t.child_care_county[columns], t.child_care_state[columns], county, state
-        )
-        # No county or State row at all (Indiana, New Mexico): national median.
-        unpriced = np.isnan(prices[:, 0])
-        prices[unpriced] = t.child_care_national[columns].to_numpy(dtype=float)
-        col = {name: k for k, name in enumerate(columns)}
-        group = np.where(age < 2, "infant", np.where(age < 3, "toddler", "preschool"))
-
-        def price(setting):
-            out = np.full(len(age), np.nan)
-            for g in ("infant", "toddler", "preschool"):
-                pick = group == g
-                out[pick] = prices[pick, col[f"{setting}_{g}_weekly"]]
-            return out
-
-        center = price("center")
-        home = price("home")
-        share = float(p.child_care.center_share)
-        weekly = share * center + (1 - share) * np.where(np.isnan(home), center, home)
-        study_year = np.nan_to_num(prices[:, col["study_year"]], nan=period.start.year)
-        annual = weekly * WEEKS_IN_YEAR * _cpi_ratio(parameters, period.start.year, study_year)
-        member = person("hr1428_child_care_member", period)
-        return where(member, np.nan_to_num(annual), 0)
+        return _child_care_cost(person, period, period.start.year, parameters)
 
 
 class hr1428_medicare_member(Variable):
@@ -397,7 +555,7 @@ class hr1428_medicare_member(Variable):
     label = "H.R. 1428: Medicare-eligible member (clause VI)"
 
     def formula(person, period, parameters):
-        return person("is_medicare_eligible", period)
+        return _medicare_member(person, period)
 
 
 class hr1428_esi_member(Variable):
@@ -407,10 +565,7 @@ class hr1428_esi_member(Variable):
     label = "H.R. 1428: member enrolled in employer coverage (clause IV)"
 
     def formula(person, period, parameters):
-        p = parameters(period).gov.contrib.hr1428_line.health
-        medicare = person("hr1428_medicare_member", period)
-        esi = person("has_esi", period)
-        return esi & (p.esi_and_medicare_in_both | ~medicare)
+        return _esi_member(person, period, period.start.year, parameters)
 
 
 class hr1428_non_esi_member(Variable):
@@ -420,14 +575,7 @@ class hr1428_non_esi_member(Variable):
     label = "H.R. 1428: member neither on employer coverage nor Medicare-eligible (clause V)"
 
     def formula(person, period, parameters):
-        medicare = person("hr1428_medicare_member", period)
-        return ~person("has_esi", period) & ~medicare
-
-
-def _meps(parameters, year: int, category: str) -> float:
-    t = get_tables()
-    ratio = moop_index(parameters, year) / moop_index(parameters, t.meps_price_year)
-    return t.meps_oop[category] * ratio
+        return _non_esi_member(person, period)
 
 
 class hr1428_esi_cost(Variable):
@@ -456,10 +604,7 @@ class hr1428_benchmark_premium(Variable):
     )
 
     def formula(person, period, parameters):
-        month = period.first_month
-        base = person.household("slcsp_age_0", month)
-        curve = person("slcsp_age_curve_multiplier", month)
-        return base * curve * MONTHS_IN_YEAR
+        return _benchmark_premium(person, period, period.start.year, parameters)
 
 
 class hr1428_non_esi_cost(Variable):
@@ -490,23 +635,7 @@ class hr1428_medicare_cost(Variable):
     )
 
     def formula(person, period, parameters):
-        t = get_tables()
-        p = parameters(period).gov.contrib.hr1428_line.health
-        year = period.start.year
-        county = person.household("county_fips", period)
-        state = person.household("state_code_str", period)
-        monthly = _county_then_state(t.ma_pd_county, t.ma_pd_state, county, state)
-        premium = np.nan_to_num(monthly) * MONTHS_IN_YEAR * (
-            cpi_u_annual(parameters, year) / cpi_u_annual(parameters, t.ma_pd_plan_year)
-        )
-        # PolicyEngine stores the Part B premium through 2026 without uprating.
-        part_b_year = min(year, 2026)
-        part_b = person("base_part_b_premium", period) * (
-            moop_index(parameters, year) / moop_index(parameters, part_b_year)
-        )
-        cost = premium + where(p.include_part_b_premium, part_b, 0)
-        cost = cost + _meps(parameters, year, "medicare_advantage")
-        return where(person("hr1428_medicare_member", period), cost, 0)
+        return _medicare_cost(person, period, period.start.year, parameters)
 
 
 # Unit totals of each member component, capped at MEMBER_CAP members: a unit
@@ -660,14 +789,21 @@ def _override(base, formula, documentation: str):
 def _replay_with_line(base, members_for):
     """``base``'s own formula with its imported fpg(size, state_group, when,
     parameters) helper swapped for the household line. ``members_for(entity,
-    when)`` gives the member totals of the unit the line belongs to."""
+    period, parameters, when)`` gives the member totals of the unit in
+    ``period.this_year`` priced at the ``when`` vintage."""
 
     def formula(entity, period, parameters):
-        county = entity.household("county_fips", period)
+        snapshot = period.this_year
+        county = entity.household("county_fips", snapshot)
 
         def line_fpg(unit_size, state_group, when, params):
             return program_line(
-                params, when, county, state_group, unit_size, members_for(entity, when)
+                params,
+                when,
+                county,
+                state_group,
+                unit_size,
+                members_for(entity, period, params, when),
             )
 
         source = base.formula
@@ -679,18 +815,56 @@ def _replay_with_line(base, members_for):
     return formula
 
 
-def _snap_unit_members(spm_unit, period, parameters, when):
-    """Member totals over the SNAP unit: the SPM unit's members less those
-    ``is_snap_excluded_member`` drops in ``period``, the members
-    ``snap_unit_size`` counts. Costs are priced in the year of ``when``."""
-    year_period = make_period(str(_year_of(when)))
-    cap = parameters(year_period).gov.contrib.hr1428_line.member_cap
-    included = ~spm_unit.members("is_snap_excluded_member", period)
+def _unit_members_at_vintage(unit, snapshot_period, parameters, when):
+    """Member totals over ``unit``'s current-year snapshot, priced in the
+    guideline vintage year of ``when``."""
+    price_year = _year_of(when)
+    if price_year == snapshot_period.start.year:
+        return _members_of(unit, unit.entity.key, snapshot_period)
+    cap = _p(parameters, price_year).member_cap
 
     def members(component):
-        cost = spm_unit.sum(spm_unit.members(f"hr1428_{component}_cost", year_period) * included)
-        count = spm_unit.sum(spm_unit.members(f"hr1428_{component}_member", year_period) * included)
-        return where(count > cap, cost * cap / max_(count, 1), cost)
+        member, cost = _person_component(unit.members, snapshot_period, price_year, parameters, component)
+        total_cost = unit.sum(cost)
+        count = unit.sum(member)
+        return where(count > cap, total_cost * cap / max_(count, 1), total_cost)
+
+    return members
+
+
+def _snap_unit_members(spm_unit, period, parameters, when, max_size: int | None = None):
+    """Member totals over the SNAP unit in ``period`` (SPM unit members less
+    ``is_snap_excluded_member``), using the current-year household snapshot
+    priced at the guideline vintage year of ``when``.
+
+    When ``max_size`` is set (6 for the SNAP standard deduction under
+    7 U.S.C. 2014(e)(1)(A)), units with more included members than ``max_size``
+    scale each component by ``max_size / snap_unit_size`` (and still obey
+    ``member_cap``), giving a ``max_size``-person reference unit with the same
+    member-composition mix so mixed-coverage units cannot exceed six health
+    costs in the deduction."""
+    price_year = _year_of(when)
+    snapshot = period.this_year
+    cap = _p(parameters, price_year).member_cap
+    included = ~spm_unit.members("is_snap_excluded_member", period)
+    scale_to_max = None
+    if max_size is not None:
+        unit_size = spm_unit("snap_unit_size", period)
+        scale_to_max = where(unit_size > max_size, max_size / max_(unit_size, 1), 1.0)
+
+    def members(component):
+        member, cost = _person_component(spm_unit.members, snapshot, price_year, parameters, component)
+        total_cost = spm_unit.sum(cost * included)
+        count = spm_unit.sum(member * included)
+        if scale_to_max is not None:
+            effective_count = count * scale_to_max
+            scaled_cost = total_cost * scale_to_max
+            return where(
+                effective_count > cap,
+                scaled_cost * cap / max_(effective_count, 1),
+                scaled_cost,
+            )
+        return where(count > cap, total_cost * cap / max_(count, 1), total_cost)
 
     return members
 
@@ -741,13 +915,15 @@ def _snap_line_monthly(spm_unit, period, parameters, size, members) -> np.ndarra
     )
 
 
-def _snap_unit_line_monthly(spm_unit, period, parameters, size) -> np.ndarray:
+def _snap_unit_line_monthly(
+    spm_unit, period, parameters, size, max_size: int | None = None
+) -> np.ndarray:
     return _snap_line_monthly(
         spm_unit,
         period,
         parameters,
         size,
-        lambda year: _snap_unit_members(spm_unit, period, parameters, year),
+        lambda year: _snap_unit_members(spm_unit, period, parameters, year, max_size=max_size),
     )
 
 
@@ -762,7 +938,9 @@ def _snap_standard_deduction(spm_unit, period, parameters):
     if not in_effect(parameters, _snap_year(period)):
         return base
     size = clip(spm_unit("snap_unit_size", period), 1, SNAP_STD_DEDUCTION_MAX_SIZE)
-    line = _snap_unit_line_monthly(spm_unit, period, parameters, size)
+    line = _snap_unit_line_monthly(
+        spm_unit, period, parameters, size, max_size=SNAP_STD_DEDUCTION_MAX_SIZE
+    )
     return max_(base, SNAP_STD_DEDUCTION_SHARE * line)
 
 
@@ -774,7 +952,7 @@ def _tanf_fpg(spm_unit, period, parameters):
         period,
         parameters,
         spm_unit("spm_unit_size", period.this_year),
-        lambda year: _members_of(spm_unit, "spm_unit", year),
+        lambda year: _unit_members_at_vintage(spm_unit, period.this_year, parameters, year),
     )
 
 
@@ -835,20 +1013,121 @@ def _wic_income_limit(spm_unit, period, parameters):
         spm_unit.household("county_fips", this_year),
         wic_state_group,
         size,
-        _members_of(spm_unit, "spm_unit", guideline_year),
+        _unit_members_at_vintage(spm_unit, this_year, parameters, guideline_year),
     )
     reduced = parameters(period).gov.usda.school_meals.income.limit.REDUCED
     return np.ceil(line * reduced)
 
 
-def _tax_unit_members(entity, when):
-    """Member totals of the tax unit: the tax unit itself, or a person's."""
-    population = entity.tax_unit if entity.entity.key == "person" else entity
-    return _members_of(population, "tax_unit", when)
+def _magi_medicaid_sum(person, period, values: np.ndarray) -> np.ndarray:
+    """Sum a person-level quantity over each applicant's MAGI Medicaid
+    household, mirroring ``medicaid_household_size`` and
+    ``medicaid_household_income`` (cohabitating separate spouses, non-filer
+    family rules, and externally claimed dependents)."""
+    val = np.asarray(values, dtype=float)
+    child_age_eligible = person("medicaid_non_filer_child_age_eligible", period)
+    non_filer_rules = person("medicaid_uses_non_filer_rules", period)
+    head_or_spouse = person("is_tax_unit_head_or_spouse", period)
+    head_or_spouse_int = head_or_spouse.astype(int)
+
+    head_spouse_val = person.tax_unit.sum(head_or_spouse_int * val)
+    same_unit_spouse_val = head_or_spouse_int * head_spouse_val - head_or_spouse_int * val
+
+    cohabitating_separate = person.tax_unit("cohabitating_spouses", period) & (
+        person.tax_unit("head_spouse_count", period) == 1
+    )
+    claimed_by_another_return = person("claimed_as_dependent_on_another_return", period)
+    own_separate_spouse_val = where(
+        cohabitating_separate & (head_or_spouse | claimed_by_another_return),
+        person.marital_unit.sum(val) - val,
+        0.0,
+    )
+    spouse_val = same_unit_spouse_val + own_separate_spouse_val
+
+    family_child_val = person.family.sum(child_age_eligible * val)
+    family_parent_val = person.family.sum(person("is_parent", period) * val)
+    non_filer_val = where(
+        child_age_eligible,
+        spouse_val + family_parent_val + family_child_val,
+        val + spouse_val + family_child_val,
+    )
+
+    # For tax-unit rules, include the head's cohabitating separate spouse for
+    # every member of the tax unit (matching medicaid_household_size), plus any
+    # externally claimed dependents.
+    unit_separate_spouse_val = person.tax_unit.sum(
+        where(cohabitating_separate & head_or_spouse, person.marital_unit.sum(val) - val, 0.0)
+    )
+    tax_household_val = (
+        person.tax_unit.sum(val)
+        + unit_separate_spouse_val
+        + medicaid_external_claimed_sum(
+            person,
+            period,
+            person.tax_unit("tax_unit_id", period),
+            val,
+        )
+    )
+    known_claiming_tax_unit = person("medicaid_has_known_claiming_tax_unit", period)
+    claimant_tax_household_val = medicaid_claiming_tax_unit_value(
+        person, period, tax_household_val
+    )
+    return where(
+        non_filer_rules,
+        non_filer_val,
+        where(known_claiming_tax_unit, claimant_tax_household_val, tax_household_val),
+    )
 
 
-def _marital_unit_members(person, when):
-    return _members_of(person.marital_unit, "marital_unit", when)
+def _medicaid_household_members(person, period, parameters, when):
+    """Member totals over each applicant's MAGI Medicaid household in
+    ``period.this_year``, priced at ``when``."""
+    price_year = _year_of(when)
+    snapshot = period.this_year
+    cap = _p(parameters, price_year).member_cap
+
+    def members(component):
+        member, cost = _person_component(person, snapshot, price_year, parameters, component)
+        total_cost = _magi_medicaid_sum(person, snapshot, cost)
+        count = _magi_medicaid_sum(person, snapshot, member)
+        return where(count > cap, total_cost * cap / max_(count, 1), total_cost)
+
+    return members
+
+
+def _tax_unit_members(entity, period, parameters, when):
+    """Member totals of the tax unit in ``period.this_year``, priced at ``when``."""
+    snapshot = period.this_year
+    price_year = _year_of(when)
+    if entity.entity.key == "person":
+        if price_year == snapshot.start.year:
+            return _members_of(entity.tax_unit, "tax_unit", snapshot)
+        cap = _p(parameters, price_year).member_cap
+
+        def members(component):
+            member, cost = _person_component(entity, snapshot, price_year, parameters, component)
+            total_cost = entity.tax_unit.sum(cost)
+            count = entity.tax_unit.sum(member)
+            return where(count > cap, total_cost * cap / max_(count, 1), total_cost)
+
+        return members
+    return _unit_members_at_vintage(entity, snapshot, parameters, when)
+
+
+def _marital_unit_members(person, period, parameters, when):
+    snapshot = period.this_year
+    price_year = _year_of(when)
+    if price_year == snapshot.start.year:
+        return _members_of(person.marital_unit, "marital_unit", snapshot)
+    cap = _p(parameters, price_year).member_cap
+
+    def members(component):
+        member, cost = _person_component(person, snapshot, price_year, parameters, component)
+        total_cost = person.marital_unit.sum(cost)
+        count = person.marital_unit.sum(member)
+        return where(count > cap, total_cost * cap / max_(count, 1), total_cost)
+
+    return members
 
 
 PATCHED = {
@@ -870,8 +1149,8 @@ PATCHED = {
     "msp_fpg": (_base_msp_fpg, _msp_fpg, "Line for the person alone or the married couple"),
     "medicaid_income_level": (
         _base_medicaid_income_level,
-        _replay_with_line(_base_medicaid_income_level, _tax_unit_members),
-        "Medicaid/CHIP income over the line at the MAGI household size",
+        _replay_with_line(_base_medicaid_income_level, _medicaid_household_members),
+        "Medicaid/CHIP income over the line for the applicant's MAGI household",
     ),
     "tax_unit_medicaid_income_level": (
         _base_tax_unit_medicaid_income_level,
@@ -885,12 +1164,12 @@ PATCHED = {
     ),
     "va_medicaid_lifc_income_limit": (
         _base_va_lifc_limit,
-        _replay_with_line(_base_va_lifc_limit, _tax_unit_members),
+        _replay_with_line(_base_va_lifc_limit, _medicaid_household_members),
         "Virginia's dollar limit over the same line as medicaid_income_level",
     ),
     "mo_mhf_parent_income_limit": (
         _base_mo_mhf_parent_income_limit,
-        _replay_with_line(_base_mo_mhf_parent_income_limit, _tax_unit_members),
+        _replay_with_line(_base_mo_mhf_parent_income_limit, _medicaid_household_members),
         "Missouri's dollar limit over the same line as medicaid_income_level",
     ),
     "mo_chip_premium": (

@@ -36,8 +36,10 @@ source gives that premium per county.
 counts). It writes:
 
 - `fiscal_lab_comparison/hr1428_line/data/ma_pd_min_premium_by_county.csv`:
-  `county_fips,state,county_name,plan_year,min_monthly_premium,n_ma_pd_plans,min_plan_id`
-  (3,036 counties). `county_name` is PE's name for the FIPS code.
+  `county_fips,state,county_name,plan_year,min_monthly_premium,n_ma_pd_plans`
+  (3,036 counties). `county_name` is PE's name for the FIPS code. Individual
+  plan-segment IDs are omitted so the committed file holds county aggregates
+  only.
 - `fiscal_lab_comparison/hr1428_line/data/ma_pd_min_premium_by_state.csv`:
   `state,plan_year,median_county_min_monthly_premium,n_counties` (51 rows).
   The median is unweighted across counties that have a qualifying plan.
@@ -79,11 +81,10 @@ script fails if that stops holding): 57,213 of 130,315 rows.
   "Medicare Advantage (MA) Plans, Cost Plans, Special Needs Plans (SNP), and
   stand-alone Prescription Drug Plans (PDP)" as separate groups.
 
-Per county the script takes the minimum premium over plan-segments, counts
-distinct `Contract Plan Segment ID` values (`n_ma_pd_plans`), and reports the
-first `Contract Plan Segment ID` in sort order among those at the minimum
-(`min_plan_id`). Ties are common: 2,644 counties have more than one
-plan-segment at the minimum, so `min_plan_id` names one of several.
+Per county the script takes the minimum premium over plan-segments and counts
+distinct `Contract Plan Segment ID` values (`n_ma_pd_plans`). Ties are common:
+2,644 counties have more than one plan-segment at the minimum. No individual
+plan-segment ID is written to the committed CSV.
 
 ### County matching
 
@@ -155,8 +156,8 @@ CO (37), ID (14), CA (13), NE (12) and OK (5).
 - The table treats a plan listed for a county as available to everyone in
   it. The file has no partial-county flag; MA service areas can cover part
   of a county (inferred from general knowledge, not checked here). Also, 10
-  of the 332 plans named in `min_plan_id` have an accepted enrollment
-  capacity limit (`Enrollment Capacity Limit Accepted` = Yes).
+  of the 332 distinct first-at-minimum plan-segments have an accepted
+  enrollment capacity limit (`Enrollment Capacity Limit Accepted` = Yes).
 - The Part B premium, and any Part B giveback a plan offers, sit outside
   this premium.
 - The premiums are for plan year 2027 only. Using them for other years
@@ -165,8 +166,8 @@ CO (37), ID (14), CA (13), NE (12) and OK (5).
   households) need a rule the bill does not give. Options (inferred, not
   chosen here): the state median from the state table (none exists for
   Alaska), the national median ($0), or a PDP premium as a stand-in. The
-  bill's (C)(iii) also allows "geographic rating area data" for (V) and
-  (VI); the landscape file's geography is county (plus `MA Region` for
-  regional PPOs), so county is the finest unit it offers.
+  bill's (C)(iii) directs the Secretary to use "geographic rating area data"
+  for (V) and (VI); the CMS landscape file's geography is county (plus
+  `MA Region` for regional PPOs), so county is the finest unit it offers.
 - Puerto Rico rows are included (78 municipios, all $0); Microcosm has no
   Puerto Rico households.

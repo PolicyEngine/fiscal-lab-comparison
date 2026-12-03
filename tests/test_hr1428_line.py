@@ -204,14 +204,18 @@ def test_child_care_age_groups(systems, age, column):
 
 
 def test_child_care_missing_home_price_uses_state_price(systems):
-    # Half center, half home. LA has no home preschool price, so it takes
-    # California's ($150); center prices stay LA's.
+    # Half center, half home. LA (study_year 2022) has no home preschool price,
+    # so it takes California's ($150, study_year 2021) uprated from 2021, while
+    # center prices stay LA's uprated from 2022.
     system = systems(child_care_center_share=0.5)
     sim = run(system, situation({"adult": {"age": 30}, "baby": {"age": 0}, "kid": {"age": 4}}))
     cost = sim.calculate("hr1428_child_care_cost", "2031")
-    to_2031 = cpi(system, 2031) / cpi(system, 2022)
-    assert cost[1] == pytest.approx((0.5 * 400 + 0.5 * 300) * 52 * to_2031, rel=1e-6)
-    assert cost[2] == pytest.approx((0.5 * 300 + 0.5 * 150) * 52 * to_2031, rel=1e-6)
+    from_2022 = cpi(system, 2031) / cpi(system, 2022)
+    from_2021 = cpi(system, 2031) / cpi(system, 2021)
+    assert cost[1] == pytest.approx((0.5 * 400 + 0.5 * 300) * 52 * from_2022, rel=1e-6)
+    assert cost[2] == pytest.approx(
+        (0.5 * 300 * from_2022 + 0.5 * 150 * from_2021) * 52, rel=1e-6
+    )
 
 
 def test_child_care_state_fallback(systems):
@@ -238,6 +242,214 @@ def test_member_cap_of_six(systems):
     sim = run(system, situation(people))
     one = 400 * 52 * cpi(system, 2031) / cpi(system, 2022)
     assert float(sim.calculate("hr1428_spm_unit_child_care", "2031")[0]) == pytest.approx(6 * one, rel=1e-6)
+
+
+def test_member_cap_average_can_fall_and_ninth_member_can_add_uncapped_cost(systems):
+    # Once a clause's cap of 6 binds, adding a lower-cost 7th member reduces
+    # 6 x average cost (a model convention, not monotonicity in headcount).
+    system = systems()
+    six_infants = {"adult": {"age": 30, "has_esi": True}}
+    six_infants.update({f"baby{i}": {"age": 0} for i in range(6)})
+    seven_mixed = {**six_infants, "preschooler": {"age": 4}}
+    cc6 = float(run(system, situation(six_infants)).calculate("hr1428_spm_unit_child_care", "2031")[0])
+    cc7 = float(run(system, situation(seven_mixed)).calculate("hr1428_spm_unit_child_care", "2031")[0])
+    assert cc7 < cc6
+
+    # A 9th member in an uncapped category (here a 1st child under 5) still
+    # adds child-care cost on top of clause (ii)'s (I)/(II) increment.
+    eight_adults = {f"a{i}": {"age": 30, "has_esi": True} for i in range(8)}
+    nine_with_baby = {**eight_adults, "baby": {"age": 1}}
+    sim8 = run(system, situation(eight_adults))
+    sim9 = run(system, situation(nine_with_baby))
+    assert float(sim8.calculate("hr1428_spm_unit_child_care", "2031")[0]) == 0
+    assert float(sim9.calculate("hr1428_spm_unit_child_care", "2031")[0]) > 0
+
+
+def test_snap_standard_deduction_six_person_ceiling_with_mixed_coverage(systems):
+    # Six included members with ESI plus a seventh in clause (V) (non-ESI):
+    # the 6-person reference line scales each component by 6/7 so the deduction
+    # cannot include all seven health costs.
+    system = systems()
+    people = {f"e{i}": {"age": 30, "has_esi": True, "weekly_hours_worked": 30} for i in range(6)}
+    people["non_esi"] = {"age": 55, "has_esi": False, "weekly_hours_worked": 30}
+    sim = run(system, situation(people))
+    month = "2031-01"  # October 1 rule -> 2030 price vintage
+    assert int(sim.calculate("snap_unit_size", month)[0]) == 7
+
+    esi_total = float(np.sum(sim.calculate("hr1428_esi_cost", "2030")))
+    non_esi_total = float(np.sum(sim.calculate("hr1428_non_esi_cost", "2030")))
+    assert esi_total > 0 and non_esi_total > 0
+
+    scaled_members = {"child_care": 0.0, "esi": esi_total * 6 / 7, "non_esi": non_esi_total * 6 / 7, "medicare": 0.0}
+    unscaled_members = {"child_care": 0.0, "esi": esi_total, "non_esi": non_esi_total, "medicare": 0.0}
+    ref_line = hr.program_line(
+        system.parameters, 2030, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([6]),
+        lambda c: np.array([scaled_members[c]]),
+    )[0]
+    seven_health_line = hr.program_line(
+        system.parameters, 2030, np.array([LA]), np.array(["CONTIGUOUS_US"]), np.array([6]),
+        lambda c: np.array([unscaled_members[c]]),
+    )[0]
+    deduction = float(sim.calculate("snap_standard_deduction", month)[0])
+    assert deduction == pytest.approx(hr.SNAP_STD_DEDUCTION_SHARE * ref_line / 12, rel=1e-6)
+    assert deduction < hr.SNAP_STD_DEDUCTION_SHARE * seven_health_line / 12
+
+
+def test_lagged_lines_use_current_snapshot_with_lagged_prices(systems):
+    # A household moves from Alameda (06001, state child-care fallback) in 2030
+    # to LA (06037, county table) in 2031, and its child turns 5 in 2031.
+    # SNAP in 2031-01 (2030 price vintage) must price the 2031 household
+    # (LA housing/premiums, age-5 child with $0 child care) on 2030 prices —
+    # never mixing LA housing with 2030 Alameda child care.
+    system = systems()
+    sit = {
+        "people": {
+            "parent": {
+                "age": {"2029": 30, "2030": 31, "2031": 32},
+                "has_esi": {"2029": False, "2030": False, "2031": False},
+            },
+            "child": {
+                "age": {"2029": 3, "2030": 4, "2031": 5},
+                "has_esi": {"2029": False, "2030": False, "2031": False},
+            },
+        },
+        "tax_units": {"t": {"members": ["parent", "child"]}},
+        "spm_units": {"s": {"members": ["parent", "child"]}},
+        "families": {"f": {"members": ["parent", "child"]}},
+        "marital_units": {"m0": {"members": ["parent"]}, "m1": {"members": ["child"]}},
+        "households": {
+            "h": {
+                "members": ["parent", "child"],
+                "state_code": {"2029": "CA", "2030": "CA", "2031": "CA"},
+                "county_fips": {"2029": "06001", "2030": "06001", "2031": LA},
+            }
+        },
+    }
+    moved = run(system, sit)
+    # Reference: an identical 2031 household (already in LA, child age 5)
+    # evaluated directly in 2030 -> identical 2030 prices on the 2031 snapshot.
+    ref_sit = situation(
+        {"parent": {"age": 32, "has_esi": False}, "child": {"age": 5, "has_esi": False}},
+        county=LA,
+        state="CA",
+    )
+    ref = run(system, ref_sit)
+    expected_2030_line = float(ref.calculate("spm_unit_fpg", "2030")[0])
+    assert float(moved.calculate("snap_fpg", "2031-01")[0]) == pytest.approx(expected_2030_line / 12, rel=1e-6)
+    assert float(moved.calculate("tanf_fpg", "2031-01")[0]) == pytest.approx(expected_2030_line / 12, rel=1e-6)
+    assert float(moved.calculate("tanf_non_cash_fpg", "2031-01")[0]) == pytest.approx(expected_2030_line / 12, rel=1e-6)
+    expected_wic = np.ceil(expected_2030_line * float(system.parameters("2031-01-01").gov.usda.school_meals.income.limit.REDUCED))
+    assert float(moved.calculate("wic_income_limit", "2031-01")[0]) == pytest.approx(expected_wic, rel=1e-6)
+    # In 2031-10 (post-cutover), SNAP switches to the 2031 price vintage.
+    expected_2031_line = float(moved.calculate("spm_unit_fpg", "2031")[0])
+    assert float(moved.calculate("snap_fpg", "2031-10")[0]) == pytest.approx(expected_2031_line / 12, rel=1e-6)
+    assert expected_2031_line > expected_2030_line
+
+
+def test_aca_onset_in_2031_and_mo_chip_two_vintages(systems, baseline_system):
+    # ACA reads tax_unit_fpg in period.last_year, so the household line does
+    # not move aca_magi_fraction in 2030 (reads 2029) and switches on in 2031
+    # (reads 2030).
+    aca_sit = situation({"adult": {"age": 40, "employment_income": 35_000}})
+    reformed, base = run(systems(), aca_sit), run(baseline_system, aca_sit)
+    assert float(reformed.calculate("aca_magi_fraction", "2030")[0]) == pytest.approx(
+        float(base.calculate("aca_magi_fraction", "2030")[0]), rel=1e-6
+    )
+    assert float(reformed.calculate("aca_magi_fraction", "2031")[0]) < float(
+        base.calculate("aca_magi_fraction", "2031")[0]
+    )
+
+    # Missouri CHIP premium uses two guideline vintages in 2031-01..2031-06:
+    # 2031 line for income recovery and 2030 line for the July-issue chart
+    # tier boundaries; in 2031-07 both use 2031.
+    mo_sit = situation(
+        {"parent": {"age": 35, "employment_income": 60_000}, "child": {"age": 8}},
+        county="29189",
+        state="MO",
+    )
+    mo_ref = run(systems(), mo_sit)
+    line_2030 = float(mo_ref.calculate("tax_unit_fpg", "2030")[0])
+    line_2031 = float(mo_ref.calculate("tax_unit_fpg", "2031")[0])
+    assert line_2031 > line_2030
+    # Verify exact Missouri tier-2 boundary (1.85 FPL, well above child
+    # Medicaid eligibility) shifts between 2031-06 and 2031-07.
+    p_chip = systems().parameters("2031-06-01").gov.states.mo.hhs.chip.premium
+    t2_jun = np.ceil(np.round((line_2030 / 12) * float(p_chip.fpl_floor.tier_2), 2))
+    t2_jul = np.ceil(np.round((line_2031 / 12) * float(p_chip.fpl_floor.tier_2), 2))
+    assert t2_jul > t2_jun
+    # Place annual MAGI right between the June and July tier-2 floors so the
+    # June chart charges tier 2 while the July chart drops to tier 1.
+    mid_monthly = 0.5 * (t2_jun + t2_jul)
+    mid_sit = situation(
+        {"parent": {"age": 35, "employment_income": float(mid_monthly * 12)}, "child": {"age": 8}},
+        county="29189",
+        state="MO",
+    )
+    mid_sim = run(systems(), mid_sit)
+    assert bool(mid_sim.calculate("is_chip_eligible", "2031")[1])
+    assert float(mid_sim.calculate("mo_chip_premium", "2031-06")[0]) == pytest.approx(
+        float(p_chip.tier_2.calc(2)), rel=1e-6
+    )
+    assert float(mid_sim.calculate("mo_chip_premium", "2031-07")[0]) == pytest.approx(
+        float(p_chip.tier_1.calc(2)), rel=1e-6
+    )
+    assert float(mid_sim.calculate("mo_chip_premium", "2031-06")[0]) > float(
+        mid_sim.calculate("mo_chip_premium", "2031-07")[0]
+    )
+
+
+def test_magi_medicaid_prices_cohabitating_separate_spouses_equally(systems, baseline_system):
+    # Two cohabitating spouses filing separately (distinct tax units, one
+    # marital unit) have the same two-person MAGI Medicaid household and must
+    # get the same two-person Medicaid line (pricing both spouses), and VA's
+    # dollar-limit conversion must cancel identically.
+    def each_year(value):
+        return {str(y): value for y in YEARS}
+
+    sit = {
+        "people": {
+            "spouse_a": {"age": each_year(35), "has_esi": each_year(True), "employment_income": each_year(10_000)},
+            "spouse_b": {"age": each_year(60), "has_esi": each_year(False), "employment_income": each_year(10_000)},
+        },
+        "tax_units": {
+            "tu_a": {"members": ["spouse_a"], "cohabitating_spouses": each_year(True)},
+            "tu_b": {"members": ["spouse_b"], "cohabitating_spouses": each_year(True)},
+        },
+        "spm_units": {"s": {"members": ["spouse_a", "spouse_b"]}},
+        "families": {"f": {"members": ["spouse_a", "spouse_b"]}},
+        "marital_units": {"m0": {"members": ["spouse_a", "spouse_b"]}},
+        "households": {
+            "h": {
+                "members": ["spouse_a", "spouse_b"],
+                "state_code": each_year("VA"),
+                "county_fips": each_year("51059"),
+            }
+        },
+    }
+    system = systems()
+    sim = run(system, sit)
+    base = run(baseline_system, sit)
+    sizes = sim.calculate("medicaid_household_size", "2031")
+    assert list(sizes) == [2, 2]
+    levels = sim.calculate("medicaid_income_level", "2031")
+    # Identical household income and identical 2-person MAGI line -> identical ratio.
+    assert float(levels[0]) == pytest.approx(float(levels[1]), rel=1e-6)
+    # Check against the exact 2-person line pricing BOTH spouses.
+    both = {
+        c: float(np.sum(sim.calculate(f"hr1428_{c}_cost", "2031"))) for c in hr.MEMBER_COMPONENTS
+    }
+    expected_line = hr.program_line(
+        system.parameters, 2031, np.array(["51059"]), np.array(["CONTIGUOUS_US"]), np.array([2]),
+        lambda c: np.array([both[c]]),
+    )[0]
+    income = float(sim.calculate("medicaid_household_income", "2031")[0])
+    assert float(levels[0]) == pytest.approx(income / expected_line, rel=1e-5)
+    # VA LIFC dollar limit must survive on the exact same denominator.
+    va_new = sim.calculate("va_medicaid_lifc_income_limit", "2031")
+    va_old = base.calculate("va_medicaid_lifc_income_limit", "2031")
+    old_line = float(hr.guideline(baseline_system.parameters, 2031, np.array(["CONTIGUOUS_US"]), np.array([2]))[0])
+    assert float(va_new[0]) == pytest.approx(float(va_new[1]), rel=1e-6)
+    assert float(va_new[0]) * expected_line == pytest.approx(float(va_old[0]) * old_line, rel=1e-5)
 
 
 # ---------------------------------------------------------------------------
@@ -599,6 +811,9 @@ def test_committed_tables():
     assert tables.child_care_state[center].notna().all().all()
     # Alaska has no MA-PD plan with drug coverage in 2027 and gets $0.
     assert "AK" not in tables.ma_pd_state.index
+    # Aggregate-only rule: committed CMS CSV carries no individual plan-segment ID.
+    raw_ma = pd.read_csv(hr.get_tables.__globals__["DATA_DIR"] / "ma_pd_min_premium_by_county.csv", nrows=1)
+    assert "min_plan_id" not in raw_ma.columns
 
 
 REPLAYED = (

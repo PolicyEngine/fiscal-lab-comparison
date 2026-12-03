@@ -230,13 +230,36 @@ def unit_frame(sim, year: int, unit: str) -> pd.DataFrame:
             "household": np.asarray(pop.household("household_id", per)),
         }
     )
+    county = np.asarray(pop.household("county_fips", per))
     state_group = np.asarray(pop.household("state_group_str", per))
-    frame["guideline"] = hr.guideline(sim.tax_benefit_system.parameters, year, state_group, frame["size"].to_numpy())
+    params = sim.tax_benefit_system.parameters
+    frame["guideline"] = hr.guideline(params, year, state_group, frame["size"].to_numpy())
+    # Compute the unfloored basket directly in float64 using the same formula
+    # program_line() applies before np.maximum(total, floor), so float32
+    # rounding of sim.calculate(f"{unit}_fpg") cannot hide units at the floor.
+    parts = hr.line_components(
+        params,
+        year,
+        county,
+        frame["size"].to_numpy(),
+        hr._members_of(pop, unit, per),
+    )
+    frame["unfloored"] = sum(parts.values())
+    frame["at_floor"] = frame["unfloored"] <= frame["guideline"]
     frame["ratio"] = frame["line"] / frame["guideline"]
     if unit == "spm_unit":
         for component in hr.COMPONENTS:
-            frame[component] = calc(f"hr1428_spm_unit_{component}")
+            frame[component] = parts[component]
     return frame
+
+
+def _share_allowed(mask: np.ndarray, hh: np.ndarray, min_cell: int) -> bool:
+    """True when both the matching cell and its complement are either empty or
+    supported by at least ``min_cell`` distinct sample households."""
+    mask = np.asarray(mask, dtype=bool)
+    n_hit = int(pd.unique(hh[mask]).size)
+    n_miss = int(pd.unique(hh[~mask]).size)
+    return not small_gap(n_hit, min_cell) and not small_gap(n_miss, min_cell)
 
 
 def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> dict:
@@ -244,6 +267,8 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     pw = w * frame["size"].to_numpy()
     r = frame["ratio"].to_numpy()
     hh = frame["household"].to_numpy()
+    at_floor = frame["at_floor"].to_numpy(dtype=bool)
+    floor_hh = int(pd.unique(hh[at_floor]).size)
     out = {
         "units": int(len(frame)),
         "mean_ratio_unit_weighted": wmean(r, w),
@@ -257,7 +282,10 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         "percentiles_unit_weighted": dict(
             zip(["p10", "p25", "p50", "p75", "p90"], wquantiles(r, w, [0.1, 0.25, 0.5, 0.75, 0.9]))
         ),
-        "share_at_floor_unit_weighted": wmean(r <= 1 + 1e-9, w),
+        "sample_households_at_floor": floor_hh,
+        "share_at_floor_unit_weighted": wmean(at_floor, w)
+        if _share_allowed(at_floor, hh, min_cell)
+        else None,
     }
     sizes = np.minimum(frame["size"].to_numpy().round().astype(int), 9)
     out["by_size"] = {
@@ -271,10 +299,29 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         for s in sorted(np.unique(sizes))
     }
     if unit == "spm_unit":
-        out["components_mean_dollars_unit_weighted"] = {c: wmean(frame[c], w) for c in hr.COMPONENTS}
-        out["guideline_mean_dollars_unit_weighted"] = wmean(frame["guideline"], w)
-        out["line_mean_dollars_unit_weighted"] = wmean(frame["line"], w)
-        out["share_housing_zero_unit_weighted"] = wmean(frame["housing"].to_numpy() <= 0, w)
+        out["components_mean_dollars_unit_weighted"] = {
+            c: (
+                wmean(frame[c], w)
+                if not small_gap(int(pd.unique(hh[np.abs(frame[c].to_numpy()) > 1e-6]).size), min_cell)
+                else None
+            )
+            for c in hr.COMPONENTS
+        }
+        # If 1..(min_cell-1) households hit the floor, publishing both the
+        # component means and the floored line mean (or guideline mean, which
+        # recovers line mean via ratio_of_totals * guideline_mean) would leak
+        # the floor adjustment resting on fewer than min_cell households.
+        floor_gap_ok = not small_gap(floor_hh, min_cell)
+        out["guideline_mean_dollars_unit_weighted"] = (
+            wmean(frame["guideline"], w) if floor_gap_ok else None
+        )
+        out["line_mean_dollars_unit_weighted"] = (
+            wmean(frame["line"], w) if floor_gap_ok else None
+        )
+        housing_zero = frame["housing"].to_numpy() <= 0
+        out["share_housing_zero_unit_weighted"] = (
+            wmean(housing_zero, w) if _share_allowed(housing_zero, hh, min_cell) else None
+        )
     states = {}
     for i, (state, g) in enumerate(frame.groupby("state")):
         n_households = int(g["household"].nunique())
@@ -282,7 +329,7 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
         shown = n_households >= min_cell
         states[state] = {
             "sample_households": n_households,
-            "person_weight_share": float(gpw.sum() / pw.sum()),
+            "person_weight_share": float(gpw.sum() / pw.sum()) if shown else None,
             "mean_ratio_person_weighted": wmean(g["ratio"], gpw) if shown else None,
             "se": bootstrap_se(_weighted_mean_stat, g["household"].to_numpy(), reps, 100 + i, g["ratio"].to_numpy(), gpw)
             if shown
@@ -292,40 +339,51 @@ def summarize_line(frame: pd.DataFrame, unit: str, min_cell: int, reps: int) -> 
     means = np.array([v["mean_ratio_person_weighted"] for v in shown.values()])
     shares = np.array([v["person_weight_share"] for v in shown.values()])
     pooled = frame[frame["state"].isin([s for s in states if s not in shown])]
+    pooled_hh = int(pooled["household"].nunique()) if len(pooled) else 0
+    pooled_ok = pooled_hh >= min_cell
+    pooled_pw = (pooled["weight"] * pooled["size"]).to_numpy() if len(pooled) else np.array([])
     out["by_state"] = dict(sorted(states.items()))
     out["state_spread"] = {
         "states_shown": len(shown),
         "states_pooled": len(states) - len(shown),
-        "pooled_sample_households": int(pooled["household"].nunique()),
-        "pooled_mean_ratio_person_weighted": wmean(pooled["ratio"], pooled["weight"] * pooled["size"])
-        if len(pooled)
-        else None,
-        "p10_across_states_person_weighted": wquantiles(means, shares, [0.1])[0],
-        "p90_across_states_person_weighted": wquantiles(means, shares, [0.9])[0],
-        "min": float(means.min()),
-        "min_state": min(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
-        "max": float(means.max()),
-        "max_state": max(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]),
+        "pooled_sample_households": pooled_hh,
+        "pooled_person_weight_share": float(pooled_pw.sum() / pw.sum()) if pooled_ok else None,
+        "pooled_mean_ratio_person_weighted": wmean(pooled["ratio"], pooled_pw) if pooled_ok else None,
+        "p10_across_states_person_weighted": wquantiles(means, shares, [0.1])[0] if len(shown) else None,
+        "p90_across_states_person_weighted": wquantiles(means, shares, [0.9])[0] if len(shown) else None,
+        "min": float(means.min()) if len(shown) else None,
+        "min_state": min(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]) if len(shown) else None,
+        "max": float(means.max()) if len(shown) else None,
+        "max_state": max(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"]) if len(shown) else None,
         "lowest": sorted(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"])[:3],
         "highest": sorted(shown, key=lambda s: shown[s]["mean_ratio_person_weighted"])[-3:][::-1],
     }
     return out
 
 
-def lookup_diagnostics(sim, year: int) -> dict:
+def lookup_diagnostics(sim, year: int, min_cell: int) -> dict:
     """Person-weighted shares of members whose price comes from a coarser
-    geography than their county, or is zero."""
+    geography than their county, or is zero. Shares resting on between 1 and
+    ``min_cell`` - 1 sample households (or whose denominator has fewer than
+    ``min_cell`` sample households) are withheld (None)."""
     from policyengine_core.periods import period as make_period
 
     per = make_period(str(year))
     t = get_tables()
     person = sim.populations["person"]
     w = np.asarray(sim.calculate("person_weight", year))
+    hh = np.asarray(person.household("household_id", per))
     county = pd.Index(np.asarray(person.household("county_fips", per)).astype(str)).str.zfill(5)
     state = np.asarray(person.household("state_code_str", per)).astype(str)
 
     def share(mask, among):
-        return float(np.sum(w * (mask & among)) / np.sum(w * among)) if np.any(among) else None
+        among = np.asarray(among, dtype=bool)
+        if not np.any(among):
+            return None
+        n_among = int(pd.unique(hh[among]).size)
+        if n_among < min_cell or not _share_allowed(mask[among], hh[among], min_cell):
+            return None
+        return float(np.sum(w * (mask & among)) / np.sum(w * among))
 
     child = np.asarray(sim.calculate("hr1428_child_care_member", year)).astype(bool)
     cc_county = county.isin(t.child_care_county.index)
@@ -397,7 +455,10 @@ def reach_tables(runs: dict[str, dict], reps: int, min_cell: int) -> dict:
         }
         published, totals = [], {}
         for run_name in names:
-            ok = not any(small_gap(differing[f"{p}_vs_{run_name}"], min_cell) for p in published)
+            support = int(np.sum(np.abs(runs[run_name][name]) > 1e-6))
+            ok = (not small_gap(support, min_cell)) and (
+                not any(small_gap(differing[f"{p}_vs_{run_name}"], min_cell) for p in published)
+            )
             totals[run_name] = float(np.sum(runs[run_name][name] * w)) if ok else None
             if ok:
                 published.append(run_name)
@@ -420,9 +481,13 @@ def reach_tables(runs: dict[str, dict], reps: int, min_cell: int) -> dict:
     return out
 
 
-def households_differing(a: dict, b: dict, name: str = NET_INCOME) -> dict:
+def households_differing(a: dict, b: dict, min_cell: int = 10, name: str = NET_INCOME) -> dict:
     diff = np.abs(b[name] - a[name]) > 1e-6
-    return {"households": int(diff.sum()), "weighted_share": float(np.sum(a["_weight"] * diff) / a["_weight"].sum())}
+    ok = _share_allowed(diff, a["_household"], min_cell)
+    return {
+        "households": int(diff.sum()),
+        "weighted_share": float(np.sum(a["_weight"] * diff) / a["_weight"].sum()) if ok else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -461,7 +526,11 @@ def diff_cell(v: dict) -> str:
 
 
 def fmt_share(value) -> str:
-    return "n/a" if value is None else f"{value:.1%}"
+    return "withheld" if value is None else f"{value:.1%}"
+
+
+def fmt_dollars(value) -> str:
+    return "withheld" if value is None else f"${value:,.0f}"
 
 
 def markdown(result: dict) -> str:
@@ -508,8 +577,12 @@ def markdown(result: dict) -> str:
             f"| {label} | {s[key]:.3f} (SE {s[key + '_se']:.3f}) | {t[key]:.3f} (SE {t[key + '_se']:.3f}) |"
         )
     lines.append(
-        f"| Share at the floor (today's guideline) | {s['share_at_floor_unit_weighted']:.1%} "
-        f"| {t['share_at_floor_unit_weighted']:.1%} |"
+        f"| Share at the floor (today's guideline) | {fmt_share(s['share_at_floor_unit_weighted'])} "
+        f"| {fmt_share(t['share_at_floor_unit_weighted'])} |"
+    )
+    lines.append(
+        f"| Sample households at the floor | {s['sample_households_at_floor']:,} "
+        f"| {t['sample_households_at_floor']:,} |"
     )
     for p in ("p10", "p25", "p50", "p75", "p90"):
         lines.append(
@@ -525,12 +598,14 @@ def markdown(result: dict) -> str:
         "| Component | Mean |",
         "|---|---|",
     ]
-    for c, v in s["components_mean_dollars_unit_weighted"].items():
-        lines.append(f"| {c} | ${v:,.0f} |")
+    comp_vals = s["components_mean_dollars_unit_weighted"]
+    for c, v in comp_vals.items():
+        lines.append(f"| {c} | {fmt_dollars(v)} |")
+    comp_sum = sum(comp_vals.values()) if all(v is not None for v in comp_vals.values()) else None
     lines += [
-        f"| Sum before the floor | ${sum(s['components_mean_dollars_unit_weighted'].values()):,.0f} |",
-        f"| Line after the floor | ${s['line_mean_dollars_unit_weighted']:,.0f} |",
-        f"| Today's guideline | ${s['guideline_mean_dollars_unit_weighted']:,.0f} |",
+        f"| Sum before the floor | {fmt_dollars(comp_sum)} |",
+        f"| Line after the floor | {fmt_dollars(s['line_mean_dollars_unit_weighted'])} |",
+        f"| Today's guideline | {fmt_dollars(s['guideline_mean_dollars_unit_weighted'])} |",
         "",
         "### Lookups that fall back",
         "",
@@ -557,6 +632,11 @@ def markdown(result: dict) -> str:
         ratio = "withheld" if v["mean_ratio_unit_weighted"] is None else f"{v['mean_ratio_unit_weighted']:.2f}"
         lines.append(f"| {size} | {v['units']:,} | {v['sample_households']:,} | {ratio} |")
     sp = s["state_spread"]
+    pooled_ratio = (
+        "withheld"
+        if sp["pooled_mean_ratio_person_weighted"] is None
+        else f"{sp['pooled_mean_ratio_person_weighted']:.2f}"
+    )
     lines += [
         "",
         "## By State (SPM units, person-weighted)",
@@ -567,7 +647,7 @@ def markdown(result: dict) -> str:
         f"Lowest: {state_list(s, sp['lowest'])}; highest: {state_list(s, sp['highest'])}. "
         "Neighbouring extremes are often within sampling error of one another. The other "
         f"{sp['states_pooled']} States ({sp['pooled_sample_households']} sample households) are pooled: "
-        f"{sp['pooled_mean_ratio_person_weighted']:.2f}.",
+        f"{pooled_ratio}.",
         "",
         "| State | Sample households | Mean ratio (SE) |",
         "|---|---|---|",
@@ -582,6 +662,11 @@ def markdown(result: dict) -> str:
     if "reach" in result:
         reach = result["reach"]
         net = reach["net_income_households_differing_a_vs_b"]
+        net_share = (
+            "withheld"
+            if net["weighted_share"] is None
+            else f"{net['weighted_share']:.2%} of households, weighted"
+        )
         lines += [
             "",
             "## Reach check",
@@ -593,11 +678,12 @@ def markdown(result: dict) -> str:
             "H = the household line. Medicaid and CHIP appear only as eligible-person counts.",
             "",
             f"Across all programs, {net['households']} sample households "
-            f"({net['weighted_share']:.2%} of households, weighted) have a different net income under B than "
+            f"({net_share}) have a different net income under B than "
             "under A. Programs whose benefits do not reach a listed total or net income would not show here. "
-            "Each sampled household carries about the same weight, so the gap between two totals in this "
-            f"table never rests on fewer than {result['min_cell']} sample households: a total is withheld when "
-            "it differs from a published total to its left on fewer, and B - A is shown only when A and B both are. "
+            "Each sampled household carries about the same weight, so neither a published total nor the gap "
+            f"between two totals in this table rests on fewer than {result['min_cell']} sample households: "
+            "a total is withheld when it has fewer than that many nonzero sample households or differs from "
+            "a published total to its left on fewer, and B - A is shown only when A and B both are. "
             "The last column counts the households whose total differs between A and B.",
             "",
             "These totals come from the 2024 release projected to the year by policyengine-us, not from the "
@@ -648,7 +734,7 @@ def main() -> None:
         result[unit] = summarize_line(frame, unit, args.min_cell, args.bootstrap)
         log(f"{unit} done")
         del frame
-    result["lookups"] = lookup_diagnostics(sim, args.year)
+    result["lookups"] = lookup_diagnostics(sim, args.year, args.min_cell)
     line_p = hr._p(sim.tax_benefit_system.parameters, args.year)
     result["line_parameters"] = {
         "other_basic_goods_factor": float(line_p.other_basic_goods_factor),
@@ -681,8 +767,12 @@ def main() -> None:
         assert list(runs) == list(RUNS)
         result["reach"] = {
             "programs": reach_tables(runs, args.bootstrap, args.min_cell),
-            "net_income_households_differing_a_vs_b": households_differing(flat, parametric),
-            "net_income_households_differing_baseline_vs_a": households_differing(baseline, flat),
+            "net_income_households_differing_a_vs_b": households_differing(
+                flat, parametric, min_cell=args.min_cell
+            ),
+            "net_income_households_differing_baseline_vs_a": households_differing(
+                baseline, flat, min_cell=args.min_cell
+            ),
         }
     del sim
     gc.collect()

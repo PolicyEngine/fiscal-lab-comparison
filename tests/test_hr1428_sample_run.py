@@ -90,3 +90,62 @@ def test_every_published_gap_rests_on_enough_households(run_module):
         assert published_gaps_rest_on_enough_households(m, runs, "msp", v["totals"])
         if v["b_minus_a"] is not None:
             assert v["totals"]["flat"] is not None and v["totals"]["parametric"] is not None
+
+
+def test_single_household_baseline_total_is_withheld(run_module):
+    m = run_module
+    # Even when every run is identical, a positive total resting on 1..(min_cell-1)
+    # households must be withheld.
+    runs = make_runs(m, {r: {"tanf": 1} for r in m.RUNS})
+    v = m.reach_tables(runs, reps=5, min_cell=MIN_CELL)["tanf"]
+    assert all(t is None for t in v["totals"].values())
+    assert v["b_minus_a"] is None
+
+
+def test_small_cell_state_floor_and_component_suppression(run_module):
+    import pandas as pd
+
+    m = run_module
+    n_ca, n_ak = 20, 6
+    n = n_ca + n_ak
+    guide = np.full(n, 17_845.651644, dtype=np.float64)
+    # First 4 units hit the floor; simulate float32 rounding above float64 guideline.
+    unfloored = np.full(n, 30_000.0, dtype=np.float64)
+    unfloored[:4] = 15_000.0
+    line_f32 = np.maximum(unfloored, guide).astype(np.float32)
+    # Confirm float32 rounding reproduces the old ratio > 1 + 1e-9 pitfall:
+    assert float(line_f32[0] / guide[0]) > 1.0 + 1e-9
+
+    frame = pd.DataFrame(
+        {
+            "line": line_f32,
+            "unfloored": unfloored,
+            "at_floor": unfloored <= guide,
+            "guideline": guide,
+            "ratio": line_f32 / guide,
+            "size": np.ones(n, dtype=int),
+            "weight": np.full(n, 1_000.0),
+            "state": ["CA"] * n_ca + ["AK"] * n_ak,
+            "household": np.arange(n),
+            "fcti": unfloored * 0.4,
+            "housing": unfloored * 0.6,
+            "child_care": np.zeros(n),
+            "esi": np.zeros(n),
+            "non_esi": np.zeros(n),
+            "medicare": np.zeros(n),
+        }
+    )
+    summary = m.summarize_line(frame, "spm_unit", min_cell=MIN_CELL, reps=10)
+    # P1 #6: unfloored comparison catches all 4 floored units despite float32 rounding.
+    assert summary["sample_households_at_floor"] == 4
+    # P1 #5: floor share, floored line mean and guideline mean withheld (4 < 10).
+    assert summary["share_at_floor_unit_weighted"] is None
+    assert summary["line_mean_dollars_unit_weighted"] is None
+    assert summary["guideline_mean_dollars_unit_weighted"] is None
+    # P1 #5: Alaska's person_weight_share withheld (6 < 10), and pooled stats
+    # withheld because pooled count is only 6 < 10.
+    assert summary["by_state"]["AK"]["person_weight_share"] is None
+    assert summary["by_state"]["AK"]["mean_ratio_person_weighted"] is None
+    assert summary["by_state"]["CA"]["person_weight_share"] is not None
+    assert summary["state_spread"]["pooled_mean_ratio_person_weighted"] is None
+    assert summary["state_spread"]["pooled_person_weight_share"] is None

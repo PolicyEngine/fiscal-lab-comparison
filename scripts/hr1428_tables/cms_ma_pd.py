@@ -4,8 +4,9 @@ H.R. 1428 component (C)(i)(VI) prices "the lowest cost Medicare Advantage
 plan available that provides prescription drug coverage". This script reads
 the CMS Medicare Advantage / Part D landscape file (CY2027, 202611 refresh),
 keeps non-SNP Medicare Advantage plans with Part D, and writes per county the
-lowest "Monthly Consolidated Premium (Part C + D)", the number of qualifying
-plan-segments and the plan-segment id of a minimum, plus a state summary.
+lowest "Monthly Consolidated Premium (Part C + D)" and the number of
+qualifying plan-segments, plus a state summary. Individual plan-segment IDs
+are omitted so the committed CSV holds county aggregates only.
 
 The landscape file carries county NAMES only (no FIPS or SSA code), so the
 script maps (state, county name) to 5-digit FIPS with policyengine_us's own
@@ -61,7 +62,6 @@ COUNTY_COLUMNS = [
     "plan_year",
     "min_monthly_premium",
     "n_ma_pd_plans",
-    "min_plan_id",
 ]
 STATE_COLUMNS = [
     "state",
@@ -232,12 +232,13 @@ def main() -> None:
     if len(unmatched):
         raise SystemExit(f"unmatched CMS counties:\n{unmatched.to_string()}")
 
-    # Per county: minimum premium, plan-segment count, the plan of a minimum
-    # (ties: first Contract Plan Segment ID in sort order).
+    # Per county: minimum premium and plan-segment count (no plan-segment ID
+    # written to the committed CSV, keeping it aggregate-only).
     ma = ma.sort_values(["county_fips", "premium", COL_PLAN])
     g = ma.groupby("county_fips", sort=True)
-    county = g.first()[[COL_STATE, "county_name", "premium", COL_PLAN]].rename(
-        columns={COL_STATE: "state", "premium": "min_monthly_premium", COL_PLAN: "min_plan_id"}
+    first_rows = g.first()
+    county = first_rows[[COL_STATE, "county_name", "premium"]].rename(
+        columns={COL_STATE: "state", "premium": "min_monthly_premium"}
     )
     county["n_ma_pd_plans"] = g[COL_PLAN].nunique()
     county["plan_year"] = plan_year
@@ -248,7 +249,7 @@ def main() -> None:
         raise SystemExit(f"{n_cms_counties} CMS county names map to {len(county)} FIPS codes")
     at_min = ma["premium"].eq(ma.groupby("county_fips")["premium"].transform("min"))
     n_at_min = ma.loc[at_min].groupby("county_fips")[COL_PLAN].nunique()
-    capped = ma.loc[ma[COL_PLAN].isin(county["min_plan_id"])].drop_duplicates(COL_PLAN)
+    capped = ma.loc[ma[COL_PLAN].isin(first_rows[COL_PLAN])].drop_duplicates(COL_PLAN)
 
     state = (
         county.groupby("state", sort=True)
@@ -283,7 +284,7 @@ def main() -> None:
         f"counties with exactly 1 qualifying plan-segment: {int((county['n_ma_pd_plans'] == 1).sum()):,}"
     )
     print(
-        f"distinct min_plan_id values: {county['min_plan_id'].nunique():,}; of those with an "
+        f"distinct first-at-minimum plan-segments: {first_rows[COL_PLAN].nunique():,}; of those with an "
         "accepted enrollment capacity limit: "
         f"{int(capped['Enrollment Capacity Limit Accepted'].eq('Yes').sum())}"
     )

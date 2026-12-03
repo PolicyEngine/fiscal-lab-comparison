@@ -19,8 +19,8 @@
     "mean_ratio_unit_weighted_se": 0.010671270596883765,
     "mean_ratio_person_weighted": 1.9711784036551476,
     "mean_ratio_person_weighted_se": 0.011465450027245302,
-    "ratio_of_totals": 1.973625765863397,
-    "ratio_of_totals_se": 0.011210525085036572,
+    "ratio_of_totals": null,
+    "ratio_of_totals_se": null,
     "percentiles_unit_weighted": {
       "p10": 1.3078361077514153,
       "p25": 1.5284961199713714,
@@ -85,8 +85,8 @@
       "non_esi": null,
       "medicare": null
     },
-    "guideline_mean_dollars_unit_weighted": 28316.361951624735,
-    "line_mean_dollars_unit_weighted": 55885.90234375,
+    "guideline_mean_dollars_unit_weighted": null,
+    "line_mean_dollars_unit_weighted": null,
     "share_housing_zero_unit_weighted": 0.0,
     "by_state": {
       "AK": {
@@ -426,8 +426,8 @@
     "mean_ratio_unit_weighted_se": 0.011089068056059305,
     "mean_ratio_person_weighted": 2.008031033905812,
     "mean_ratio_person_weighted_se": 0.011479861668524022,
-    "ratio_of_totals": 2.011816214527234,
-    "ratio_of_totals_se": 0.011456873218305822,
+    "ratio_of_totals": null,
+    "ratio_of_totals_se": null,
     "percentiles_unit_weighted": {
       "p10": 1.3280105322327944,
       "p25": 1.5668370689337807,
@@ -1059,15 +1059,15 @@
       "weighted_share": 0.31066665053367615
     }
   },
-  "generated_utc": "2026-12-03T20:10Z",
+  "generated_utc": "2026-12-03T20:40Z",
   "provenance": {
     "release_sha256": "6496cc4393d4d3c6574f76eca231de5898c803b9067645591fd5c4d3e65aee84",
-    "git_commit": "770971df3a16839b8fb4285b10855b2f81902906",
+    "git_commit": "34696cac9840038c80566075433458e6eba2e135",
     "git_dirty": false,
     "policyengine_us": "2.2.2"
   },
   "run": {
-    "seconds": 136.15301203727722,
-    "peak_rss_gb": 7.883456512
+    "seconds": 124.64672589302063,
+    "peak_rss_gb": 8.093908992
   }
 }

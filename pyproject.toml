@@ -3,5 +3,14 @@ name = "fiscal-lab-comparison"
 version = "0.1.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "policyengine[us]==6.20.3",
+    "policyengine[us]==6.27.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

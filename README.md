@@ -145,7 +145,7 @@ Run the offline tests on fabricated households in separate processes with the pr
 export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 python -m pytest -q -p no:cacheprovider tests/test_senior_benefits.py
-for group in TestParticipation TestRules original_ matched_ managed arm_reform
+for group in TestParticipation original_ matched_ managed arm_reform
 do
   python -c '
 import pytest, resource, sys

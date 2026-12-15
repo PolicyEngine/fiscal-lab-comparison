@@ -417,18 +417,19 @@ def senior_adjustment():
 
 
 @pytest.mark.parametrize(
-    "arm, survey",
+    "arm, survey, stored_months",
     [
-        ("P", None),
-        ("P", True),
-        ("B", True),
-        ("N", True),
-        ("R100", True),
-        ("R", True),
-        ("R", False),
+        ("P", None, True),
+        ("P", True, True),
+        ("P", True, False),
+        ("B", True, True),
+        ("N", True, True),
+        ("R100", True, True),
+        ("R", True, True),
+        ("R", False, True),
     ],
 )
-def test_managed_senior_inputs(arm, survey, senior_adjustment):
+def test_managed_senior_inputs(arm, survey, stored_months, senior_adjustment):
     ids = [33, 11, 66, 22, 44, 77, 55]
     dataset = synthetic_dataset(ids)
     people = dataset.data.person
@@ -438,7 +439,8 @@ def test_managed_senior_inputs(arm, survey, senior_adjustment):
     people["social_security_disability"] = [5_000, 2_000, 6_000, 0, 0, 0, 0]
     people["social_security_survivors"] = [0, 0, 0, 0, 3_000, 0, 0]
     people["social_security_dependents"] = [0, 0, 1_000, 0, 0, 0, 0]
-    people[months] = [0, 9, 5, 7, 0, 0, 0]
+    if stored_months:
+        people[months] = [0, 9, 5, 7, 0, 0, 0]
     # 55 and 77 both gain disability benefits. Only 55 reports Medicare.
     people["takes_up_medicare_if_eligible"] = [i not in (66, 77) for i in ids]
     before = pd.DataFrame(people).copy(deep=True)
@@ -468,9 +470,10 @@ def test_managed_senior_inputs(arm, survey, senior_adjustment):
     for name in ("social_security", "ssi_unearned_income"):
         np.testing.assert_array_equal(person_series(sim, name).loc[ids], totals)
     credited = 24 if survey else 0
-    np.testing.assert_array_equal(
-        person_series(sim, months).loc[ids], [credited, 9, 5, 7, 0, 0, credited]
+    expected_months = (
+        [credited, 9, 5, 7, 0, 0, credited] if stored_months else [24, 0, 0, 0, 0, 0, 24]
     )
+    np.testing.assert_array_equal(person_series(sim, months).loc[ids], expected_months)
     for name in ("is_medicare_eligible", "medicare_enrolled"):
         np.testing.assert_array_equal(
             person_series(sim, name).loc[ids],
@@ -523,10 +526,27 @@ def test_managed_medicare_requires_stored_inputs(missing):
     gc.collect()
 
 
+@pytest.mark.parametrize("flag", [np.nan, 2, -1, 0.5])
+def test_managed_rejects_nonbinary_medicare_flag(flag):
+    dataset = synthetic_dataset([11])
+    for name in SOCIAL_SECURITY_BENEFITS:
+        dataset.data.person[name] = 0
+    dataset.data.person["takes_up_medicare_if_eligible"] = flag
+    benefits = pd.DataFrame(1.0, index=[11], columns=SOCIAL_SECURITY_BENEFITS)
+    with pytest.raises(
+        ValueError, match="takes_up_medicare_if_eligible: expected 0 or 1"
+    ):
+        build_arm(
+            "P", [11], dataset=dataset, senior_inputs=SeniorInputs(YEAR, benefits, True)
+        )
+    gc.collect()
+
+
 @pytest.mark.parametrize(
     "name, value",
     [
         ("social_security", 100),
+        ("ssi_countable_resources", 100),
         ("medicare_enrolled", True),
         ("is_medicare_eligible", True),
     ],
@@ -537,6 +557,28 @@ def test_managed_rejects_stored_formulas(name, value):
     with pytest.raises(ValueError, match=f"Stored input {name} "):
         build_arm("P", [11], dataset=dataset)
     gc.collect()
+
+
+@pytest.mark.parametrize(
+    "starts, adds, subtracts",
+    [
+        pytest.param("2030-07-01", None, None, id="july"),
+        pytest.param(None, None, ["offset"], id="subtracts"),
+        pytest.param(None, "gov.example.components", None, id="adds-path"),
+    ],
+)
+def test_managed_rejects_stored_calculations(starts, adds, subtracts):
+    variable = SimpleNamespace(
+        get_formula=lambda date: sum if starts and date >= starts else None,
+        adds=adds,
+        subtracts=subtracts,
+    )
+    sim = SimpleNamespace(
+        input_variables=["computed"],
+        tax_benefit_system=SimpleNamespace(variables={"computed": variable}),
+    )
+    with pytest.raises(ValueError, match="Stored input computed overrides a formula"):
+        matched._check_stored_inputs(sim, YEAR)
 
 
 def test_managed_allows_stored_weeks_worked():
@@ -618,13 +660,69 @@ def test_managed_check_arm_each_year(arm):
     line = reformed.parameters.gov.hhs.fpg.additional_person.HI
     for year in range(2030, 2037):
         matched._check_arm(reformed, arm, year)
-        line.update(period=str(year), value=line(str(year)) + 1)
-        with pytest.raises(
-            ValueError, match=rf"{arm} {year} fpg\.additional_person\.HI"
-        ):
-            matched._check_arm(reformed, arm, year)
+        original = line(str(year))
+        try:
+            line.update(period=str(year), value=original + 1)
+            with pytest.raises(
+                ValueError, match=rf"{arm} {year}-01-01 fpg\.additional_person\.HI"
+            ):
+                matched._check_arm(reformed, arm, year)
+        finally:
+            line.update(period=str(year), value=original)
     del line, reformed
     gc.collect()
+
+
+@pytest.mark.parametrize("october", [2030, 2031])
+def test_managed_check_arm_october_guideline(october):
+    run = system.derive_reform_system(arm_reform("N"))
+    line = run.parameters.gov.hhs.fpg.first_person.AK
+    instant = f"{october}-10-01"
+    line.update(period=f"month:{october}-10:3", value=line(instant) + 1)
+    with pytest.raises(ValueError, match=rf"N {instant} fpg\.first_person\.AK"):
+        matched._check_arm(run, "N", 2031)
+    del line, run
+    gc.collect()
+
+
+@pytest.fixture
+def writable_current_law(monkeypatch):
+    # Updating even a restored value marks the tree as modified and prevents
+    # later derivations. Discard that tree after testing the shared system.
+    tree = system.derive_reform_system(None).parameters
+    with monkeypatch.context() as patch:
+        patch.setattr(matched.current_law, "parameters", tree)
+        yield matched.current_law
+    assert system.can_derive_reform_systems()
+
+
+def test_managed_rejects_current_law_guideline_write(writable_current_law):
+    # A snapshot taken before the write could mask a shared source.
+    matched._plain_values.cache_clear()
+    line = writable_current_law.parameters.gov.hhs.fpg.first_person.HI
+    original = line(str(YEAR))
+    try:
+        line.update(period=str(YEAR), value=original + 1)
+        with pytest.raises(ValueError, match=rf"P {YEAR}-01-01 fpg\.first_person\.HI"):
+            matched._check_arm(system, "P", YEAR)
+    finally:
+        line.update(period=str(YEAR), value=original)
+    matched._check_arm(system, "P", YEAR)
+    assert matched._baseline_parameters.cache_info().currsize == 0
+
+
+def test_managed_rejects_march_deduction(writable_current_law):
+    matched._plain_values.cache_clear()
+    standard = writable_current_law.parameters.gov.usda.snap.income.deductions.standard
+    line = standard.AK.children["3"]
+    original = line("2031-03")
+    try:
+        line.update(period="2031-03", value=original + 1)
+        with pytest.raises(ValueError, match=r"P 2031-03-01 .*standard\.AK\.3 "):
+            matched._check_arm(system, "P", 2031)
+    finally:
+        line.update(period="2031-03", value=original)
+    matched._check_arm(system, "P", 2031)
 
 
 @pytest.mark.parametrize(
@@ -649,6 +747,93 @@ def test_managed_check_arm_formula(arm, name):
         matched._check_arm(run, arm, YEAR)
     del run
     gc.collect()
+
+
+PARTICIPATION_FORMULAS = ("msp_direct_test", "msp_entrant_declines")
+PARTICIPATION_INPUTS = ("msp_direct_test_in_b", "msp_draw")
+WRAPPED_RULES = (
+    LIMIT,
+    "msp_fpg",
+    "msp_category",
+    "msp_part_a_premium_coverage",
+    "msp_part_b_premium_coverage",
+)
+
+
+@pytest.fixture(scope="module")
+def managed_r_system():
+    run = system.derive_reform_system(arm_reform("R"))
+    matched._check_arm(run, "R", YEAR)
+    yield run
+    del run
+    gc.collect()
+
+
+@pytest.mark.parametrize("name", PARTICIPATION_FORMULAS + PARTICIPATION_INPUTS)
+def test_managed_rejects_unexpected_participation_variable(name):
+    assert name not in system.variables
+    run = system.derive_reform_system(None)
+    run.update_variable(getattr(matched, name))
+    with pytest.raises(ValueError, match=f"unexpected variable {name}"):
+        matched._check_arm(run, "P", YEAR)
+    del run
+    gc.collect()
+
+
+@pytest.mark.parametrize("name", PARTICIPATION_FORMULAS + PARTICIPATION_INPUTS)
+def test_managed_requires_participation_variable(managed_r_system, monkeypatch, name):
+    monkeypatch.delitem(managed_r_system.variables, name)
+    with pytest.raises(ValueError, match=f"wrong formula for {name}"):
+        matched._check_arm(managed_r_system, "R", YEAR)
+
+
+@pytest.mark.parametrize("name", PARTICIPATION_FORMULAS + PARTICIPATION_INPUTS)
+def test_managed_rejects_participation_formula(managed_r_system, monkeypatch, name):
+    variable = managed_r_system.variables[name].clone()
+    variable.formulas["2030-01-01"] = matched.msp_category.formula_2030
+    monkeypatch.setitem(managed_r_system.variables, name, variable)
+    with pytest.raises(ValueError, match=f"wrong formula for {name}"):
+        matched._check_arm(managed_r_system, "R", YEAR)
+
+
+@pytest.mark.parametrize("name", PARTICIPATION_INPUTS)
+def test_managed_rejects_dated_input_formula(managed_r_system, monkeypatch, name):
+    variable = managed_r_system.variables[name].clone()
+    variable.formulas["2031-01-01"] = matched.msp_direct_test.formula_2030
+    monkeypatch.setitem(managed_r_system.variables, name, variable)
+    with pytest.raises(ValueError, match=f"wrong formula for {name}"):
+        matched._check_arm(managed_r_system, "R", YEAR)
+
+
+def test_managed_rejects_april_formula(managed_r_system, monkeypatch):
+    variable = managed_r_system.variables["msp_category"].clone()
+    variable.formulas["2030-04-01"] = matched.BaseMSPCategory.formula
+    variable.formulas["2030-05-01"] = matched.msp_category.formula_2030
+    monkeypatch.setitem(managed_r_system.variables, "msp_category", variable)
+    with pytest.raises(ValueError, match="wrong formula for msp_category"):
+        matched._check_arm(managed_r_system, "R", YEAR)
+
+
+@pytest.mark.parametrize("name", ["msp_fpg", "msp_direct_test", "msp_draw"])
+def test_managed_rejects_neutralized_variable(managed_r_system, monkeypatch, name):
+    variable = managed_r_system.variables[name].clone()
+    variable.is_neutralized = True
+    monkeypatch.setitem(managed_r_system.variables, name, variable)
+    with pytest.raises(ValueError, match=f"neutralized variable {name}"):
+        matched._check_arm(managed_r_system, "R", YEAR)
+
+
+@pytest.mark.parametrize("name", WRAPPED_RULES)
+@pytest.mark.parametrize("change", ["dated", "replacement", "class"])
+def test_managed_rejects_plain_formula_drift(managed_r_system, monkeypatch, name, change):
+    plain = system.variables[name].clone()
+    date = "2031-01-01" if change == "dated" else next(iter(plain.formulas))
+    plain.formulas[date] = matched.msp_direct_test.formula_2030
+    if change == "class":
+        monkeypatch.setattr(type(plain), "formula", plain.formulas[date])
+    monkeypatch.setitem(system.variables, name, plain)
+    with pytest.raises(ValueError, match=f"plain law formula for {name}"):
+        matched._check_arm(managed_r_system, "R", YEAR)
 
 
 @pytest.mark.parametrize(

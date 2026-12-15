@@ -31,12 +31,20 @@ from policyengine_us.variables.gov.hhs.medicare.savings_programs.category.msp_ca
 from policyengine_us.variables.gov.hhs.medicare.savings_programs.income.msp_fpg import (
     msp_fpg as BaseMSPFPG,
 )
+from policyengine_us.variables.gov.hhs.medicare.savings_programs.msp_part_a_premium_coverage import (
+    msp_part_a_premium_coverage as BasePartA,
+)
+from policyengine_us.variables.gov.hhs.medicare.savings_programs.msp_part_b_premium_coverage import (
+    msp_part_b_premium_coverage as BasePartB,
+)
 from policyengine_us.variables.gov.hhs.tax_unit_fpg import fpg
 
 from .reforms import (
     FPG_FACTOR,
     FPG_REGIONS,
+    HR1428_FPG_FIRST_YEAR,
     SNAP_TERRITORY_MULTIPLE,
+    _baseline_parameters,
     hr1428_poverty_line,
 )
 from .senior_benefits import SOCIAL_SECURITY_BENEFITS, _check_benefits
@@ -211,60 +219,116 @@ def arm_reform(arm: str) -> tuple | dict | None:
     return matched if arm == "R100" else (*matched, _Participation)
 
 
-def _check_snap_deductions(system, arm, year):
-    reform = _poverty_line() if arm in ("N", "R100", "R") else {}
-    for instant in (f"{year}-01-01", f"{year}-10-01"):
-        plain = current_law.parameters(instant).gov.usda.snap.income.deductions.standard
-        actual = system.parameters(instant).gov.usda.snap.income.deductions.standard
-        for region in (*FPG_REGIONS, *SNAP_TERRITORY_MULTIPLE):
-            for size in range(1, 7):
-                path = f"gov.usda.snap.income.deductions.standard.{region}.{size}"
-                expected = plain[region][str(size)]
-                for span, amount in reform.get(path, {}).items():
-                    start, stop = span.split(".")
-                    if start <= instant <= stop:
-                        expected = amount
-                        break
-                value = actual[region][str(size)]
-                if value != expected:
-                    raise ValueError(
-                        f"{arm} {instant} {path} is {value}, expected {expected}"
-                    )
+def _month_starts(year):
+    return tuple(f"{year}-{month:02d}-01" for month in range(1, 13))
+
+
+@cache
+def _plain_values(year):
+    """Keep only scalar checks from a tree independent of the run's system."""
+    parameters = _baseline_parameters()
+    fpg = parameters.gov.hhs.fpg
+    standard = parameters.gov.usda.snap.income.deductions.standard
+    guidelines = {
+        (instant, kind, region): float(fpg.children[kind].children[region](instant))
+        for instant in (f"{year - 1}-10-01", f"{year}-01-01", f"{year}-10-01")
+        for kind in ("first_person", "additional_person")
+        for region in FPG_REGIONS
+    }
+    deductions = {
+        (instant, region, size): float(standard.children[region].children[size](instant))
+        for instant in _month_starts(year)
+        for region in (*FPG_REGIONS, *SNAP_TERRITORY_MULTIPLE)
+        for size in map(str, range(1, 7))
+    }
+    return guidelines, deductions
+
+
+def _check_snap_deductions(system, arm, deductions, reform):
+    standard = system.parameters.gov.usda.snap.income.deductions.standard
+    for (instant, region, size), plain in deductions.items():
+        path = f"gov.usda.snap.income.deductions.standard.{region}.{size}"
+        expected = plain
+        for span, amount in reform.get(path, {}).items():
+            start, stop = span.split(".")
+            if start <= instant <= stop:
+                expected = amount
+                break
+        value = standard.children[region].children[size](instant)
+        if value != expected:
+            raise ValueError(f"{arm} {instant} {path} is {value}, expected {expected}")
 
 
 def _check_arm(system, arm, year):
     """Verify the run's parameters and active formulas without calculating."""
-    period = str(year)
-    plain = current_law.parameters(period).gov.hhs.fpg
-    actual = system.parameters(period).gov.hhs.fpg
-    factor = FPG_FACTOR if arm in ("N", "R100", "R") else 1
-    for kind in ("first_person", "additional_person"):
-        for region in FPG_REGIONS:
-            expected = factor * float(plain[kind][region])
-            value = actual[kind][region]
-            if value != expected:
-                raise ValueError(
-                    f"{arm} {year} fpg.{kind}.{region} is {value}, expected {expected}"
-                )
+    raised_line = arm in ("N", "R100", "R")
+    try:
+        reform = _poverty_line() if raised_line else {}
+        guidelines, deductions = _plain_values(year)
+    finally:
+        # Both the reform and the checks can populate this one-entry cache.
+        _baseline_parameters.cache_clear()
 
-    _check_snap_deductions(system, arm, year)
+    fpg = system.parameters.gov.hhs.fpg
+    for (instant, kind, region), plain in guidelines.items():
+        raised = raised_line and instant >= f"{HR1428_FPG_FIRST_YEAR}-01-01"
+        expected = FPG_FACTOR * plain if raised else plain
+        value = fpg.children[kind].children[region](instant)
+        if value != expected:
+            raise ValueError(
+                f"{arm} {instant} fpg.{kind}.{region} is {value}, expected {expected}"
+            )
 
-    for rule, enabled in (
-        (medicaid_optional_senior_or_disabled_income_limit, arm in ("B", "R100", "R")),
-        (msp_fpg, arm in ("R100", "R")),
-        (msp_category, arm == "R"),
-        (msp_part_a_premium_coverage, arm == "R"),
-        (msp_part_b_premium_coverage, arm == "R"),
+    _check_snap_deductions(system, arm, deductions, reform)
+
+    months = _month_starts(year)
+
+    def check_formula(name, expected):
+        variable = system.variables.get(name)
+        if (
+            variable is None
+            or (expected is None and variable.formulas)
+            or any(variable.get_formula(instant) is not expected for instant in months)
+        ):
+            raise ValueError(f"{arm} {year} has the wrong formula for {name}")
+        if variable.is_neutralized:
+            raise ValueError(f"{arm} {year} has a neutralized variable {name}")
+
+    senior = arm in ("B", "R100", "R")
+    participation = arm == "R"
+    for rule, base, enabled in (
+        (medicaid_optional_senior_or_disabled_income_limit, BaseSeniorLimit, senior),
+        (msp_fpg, BaseMSPFPG, arm in ("R100", "R")),
+        (msp_category, BaseMSPCategory, participation),
+        (msp_part_a_premium_coverage, BasePartA, participation),
+        (msp_part_b_premium_coverage, BasePartB, participation),
+    ):
+        # A new dated rule would silently bypass the plain formula we wrap.
+        name = rule.__name__
+        plain = current_law.variables.get(name)
+        # Core imports its own copy of each class. Check identity within that
+        # copy and compare its code with the function imported by the arm.
+        registered = getattr(type(plain), "formula", None)
+        if (
+            registered is None
+            or len(plain.formulas) != 1
+            or plain.get_formula() is not registered
+            or registered.__code__ != base.formula.__code__
+        ):
+            raise ValueError(f"Unexpected plain law formula for {name}")
+        check_formula(name, rule.formula_2030 if enabled else registered)
+
+    for rule, enabled, formula in (
+        (msp_direct_test, senior, msp_direct_test.formula_2030),
+        (msp_entrant_declines, participation, msp_entrant_declines.formula_2030),
+        (msp_direct_test_in_b, participation, None),
+        (msp_draw, participation, None),
     ):
         name = rule.__name__
-        formula = (
-            rule.formula_2030
-            if enabled
-            else current_law.variables[name].get_formula(period)
-        )
-        variable = system.variables.get(name)
-        if variable is None or variable.get_formula(period) is not formula:
-            raise ValueError(f"{arm} {year} has the wrong formula for {name}")
+        if enabled:
+            check_formula(name, formula)
+        elif name in system.variables:
+            raise ValueError(f"{arm} {year} has an unexpected variable {name}")
 
 
 def person_draw(seed: int, person_id: int | str) -> float:
@@ -393,6 +457,7 @@ def _check_stored_inputs(sim, year):
         # Core also computes sums such as social_security without a formula method.
         if (
             variable.get_formula(str(year)) is not None
+            or variable.get_formula(f"{year}-12-31") is not None
             or variable.adds
             or variable.subtracts
         ):
@@ -445,6 +510,14 @@ def managed_arm(
             or system is not microsim.tax_benefit_system
         ):
             raise ValueError("Expected a single run on its own system without a policy")
+        if senior_inputs is not None and senior_inputs.survey_medicare:
+            # Core casts even NaN to True when it builds the boolean input.
+            name = "takes_up_medicare_if_eligible"
+            people = dataset.data.person
+            if name not in people:
+                raise ValueError(f"{name} must be an input for {dataset.year}")
+            if not people[name].isin([0, 1]).all():
+                raise ValueError(f"{name}: expected 0 or 1")
         if reform is not None:
             microsim.apply_reform(reform)
         renames = original(self, microsim, dataset, system)

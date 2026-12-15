@@ -137,7 +137,7 @@ uv run python scripts/facts.py --outputs outputs-new                     # skips
 
 The monthly test requires Medicare eligibility, countable income below 135% of the applicable poverty line and resources within the asset limit. In months when someone passes in R but fails in B, R grants MSP participation if their seeded draw is below 0.55. The same draw applies across months to the category and both premium coverages. People who pass in B keep coverage even if their category improves. People eligible for Medicare who haven't enrolled can have an MSP category and cost, but receive no Part A or Part B premium coverage.
 
-For runs with adjusted senior inputs, [`senior_benefits.py`](fiscal_lab_comparison/senior_benefits.py) builds each person's Social Security for the run year from the whole 2024 file. Where a person's record comes from tax data, it sets their benefit to the amount they reported in the survey times the median ratio of file to reported benefits among survey respondents of that benefit type. It then keeps each benefit type's 2024 total and grows each type at its own rate. Pass the result to `managed_arm` in a `SeniorInputs`. With `survey_medicare=True`, it credits 24 months of disability benefits to people under 65 who receive them and whom the file marks as taking up Medicare (`takes_up_medicare_if_eligible`). A run's output identity doesn't record its senior inputs, so the caller must label runs with and without them and never mix them.
+For runs with adjusted senior inputs, [`senior_benefits.py`](fiscal_lab_comparison/senior_benefits.py) builds each person's Social Security for the run year from the whole 2024 file. Where a person's record comes from tax data, it sets their benefit to the amount they reported in the survey times the median ratio of file to reported benefits among survey respondents of that benefit type. It then keeps each benefit type's 2024 total and grows each type at its own rate. The table needs a `person_id` column of unique whole numbers. The result is keyed by that ID, whatever the row order. Pass the result to `managed_arm` in a `SeniorInputs`. With `survey_medicare=True`, it credits 24 months of disability benefits to people under 65 who receive them and whom the file marks as taking up Medicare (`takes_up_medicare_if_eligible`). It refuses a file where any of those flags isn't 0 or 1. A run's output identity doesn't record its senior inputs, so the caller must label runs with and without them and never mix them.
 
 Run the offline tests on fabricated households in separate processes with the project's Python 3.13 environment. They exercise the managed builder directly. `tests/test_senior_benefits.py` doesn't load the model and runs in a second.
 
@@ -145,7 +145,7 @@ Run the offline tests on fabricated households in separate processes with the pr
 export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 python -m pytest -q -p no:cacheprovider tests/test_senior_benefits.py
-for group in TestParticipation original_ matched_ managed
+for group in TestParticipation TestRules original_ matched_ managed arm_reform
 do
   python -c '
 import pytest, resource, sys

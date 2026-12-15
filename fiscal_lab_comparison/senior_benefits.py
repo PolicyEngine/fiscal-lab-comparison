@@ -42,6 +42,12 @@ def _check_benefits(benefits):
         raise ValueError("Benefits must be nonnegative")
 
 
+def _valid_person_id(value):
+    if isinstance(value, (float, np.floating)):
+        return value.is_integer()
+    return isinstance(value, Integral) and not isinstance(value, bool)
+
+
 def senior_benefits(
     people: pd.DataFrame,
     growth: Mapping[str, float],
@@ -49,7 +55,10 @@ def senior_benefits(
     multipliers: Mapping[str, float] = SURVEY_MULTIPLIERS,
     min_survey_rows: int = 100,
 ) -> pd.DataFrame:
-    """Build run-year benefits from the whole 2024 file. Sample only afterwards."""
+    """Build run-year benefits keyed by person_id from the whole 2024 file.
+
+    Sample only afterwards.
+    """
     names = SOCIAL_SECURITY_BENEFITS
     if (
         not isinstance(growth, (Mapping, pd.Series))
@@ -74,10 +83,13 @@ def senior_benefits(
         raise ValueError("min_survey_rows must be a positive integer")
 
     survey = ["age", "SS_VAL", "weight", "RESNSS1", "RESNSS2"]
-    required = {*survey, "person_support_channel", *names}
+    required = {*survey, "person_id", "person_support_channel", *names}
     if not people.columns.is_unique or not required.issubset(people.columns):
         raise ValueError("Missing or duplicate 2024 input columns")
-    benefits = people.loc[:, names]
+    ids = pd.Index(people["person_id"], name="person_id")
+    if not all(_valid_person_id(value) for value in ids):
+        raise ValueError("person_id must contain integers or integer-valued floats")
+    benefits = people.loc[:, names].set_axis(ids)
     _check_benefits(benefits)
     amounts = benefits.to_numpy(dtype=float, copy=True)
     age, reported, weight, first, second = _numbers(people[survey]).T
@@ -135,4 +147,4 @@ def senior_benefits(
     amounts *= np.asarray(rates, dtype=float)
     if not np.isfinite(amounts).all():
         raise ValueError("Run-year Social Security amounts must be finite")
-    return pd.DataFrame(amounts, index=people.index, columns=names)
+    return pd.DataFrame(amounts, index=ids, columns=names)

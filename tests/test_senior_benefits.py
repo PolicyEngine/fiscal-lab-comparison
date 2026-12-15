@@ -58,7 +58,9 @@ def people():
     )
     asec[CHANNEL] = "asec"
     detail[CHANNEL] = "puf_tax_detail"
-    return pd.concat([asec, detail]).set_index("id").astype({c: float for c in NUMERIC})
+    people = pd.concat([asec, detail]).set_index("id")
+    people["person_id"] = 1000 + np.arange(len(people))
+    return people.astype({c: float for c in NUMERIC})
 
 
 @pytest.mark.parametrize("dtype", [int, float])
@@ -76,6 +78,7 @@ def test_restores_and_grows_each_benefit(people, dtype):
     # Weighted totals go from (2850, 3500, 1800, 2400) to (1900, 2800, 3600, 9600).
     expected *= [1.5, 1.25, 0.5, 0.25]
     expected *= [2, 1.125, 1.5, 1.25]
+    expected.index = pd.Index(people["person_id"])
     result = project(people, growth)
     pd.testing.assert_frame_equal(result, expected, check_exact=True)
     pd.testing.assert_frame_equal(people, original)
@@ -87,8 +90,8 @@ def test_unclassified_reasons_use_age(people, reason):
     people.loc[["zero_r", "zero_d"], ["RESNSS1", "RESNSS2"]] = reason
     result = project(people, GROWTH)
     # The two reporters are 62 and 61 respectively.
-    assert result.loc["zero_r", RET] > 0
-    assert result.loc["zero_d", DIS] > 0
+    assert result.loc[people.at["zero_r", "person_id"], RET] > 0
+    assert result.loc[people.at["zero_d", "person_id"], DIS] > 0
 
 
 @pytest.mark.parametrize("name", BENEFITS)
@@ -99,12 +102,14 @@ def test_multiplier_off_by_one_in_fourth_place(people, name):
 
 
 def test_rounded_multiplier_keeps_full_median(people):
+    people.loc["r62", RET] = 100.004
     rounded = {**MULTIPLIERS, RET: 1.00005}
-    pd.testing.assert_frame_equal(
-        project(people, GROWTH, multipliers=rounded),
-        project(people, GROWTH),
-        check_exact=True,
-    )
+    result = project(people, GROWTH, multipliers=rounded)
+    pd.testing.assert_frame_equal(result, project(people, GROWTH), check_exact=True)
+    # Growth and the weighted-total adjustment cancel against an unchanged row.
+    restored = result.loc[people.at["zero_r", "person_id"], RET]
+    reference = result.loc[people.at["r71", "person_id"], RET]
+    assert restored / reference == pytest.approx(350 * 1.00004 / 100, rel=1e-12)
 
 
 def test_default_multipliers_and_minimum_survey_rows(people):
@@ -112,8 +117,10 @@ def test_default_multipliers_and_minimum_survey_rows(people):
     survey["SS_VAL"] = 10_000
     survey[BENEFITS] = np.diag([11_262, 10_627, 17_112, 6_111])
     survey = pd.concat([survey] * 100, ignore_index=True)
+    survey["person_id"] = 1000 + survey.index
     pd.testing.assert_frame_equal(
-        senior_benefits(survey, GROWTH), survey[BENEFITS] * [2, 1.125, 1.5, 1.25]
+        senior_benefits(survey, GROWTH),
+        survey.set_index("person_id")[BENEFITS] * [2, 1.125, 1.5, 1.25],
     )
     # Still 100 dependents reporters but only 99 from the survey.
     survey.loc[3, CHANNEL] = "puf_tax_detail"
@@ -130,18 +137,30 @@ def test_invalid_minimum(people, minimum):
 def test_weighted_totals_and_order(people):
     growth = dict.fromkeys(BENEFITS, 1)
     result = project(people, growth)
-    weights = people["weight"]
-    pd.testing.assert_series_equal(weights @ result, weights @ people[BENEFITS])
+    keyed = people.set_index("person_id")
+    weights = keyed["weight"]
+    pd.testing.assert_series_equal(weights @ result, weights @ keyed[BENEFITS])
     shuffled = people.sample(frac=1, random_state=7)
     pd.testing.assert_frame_equal(
-        project(shuffled, growth), result.loc[shuffled.index], check_exact=True
+        project(shuffled, growth), result.loc[shuffled["person_id"]], check_exact=True
     )
+
+
+@pytest.mark.parametrize("dtype", [int, float])
+def test_benefits_follow_person_id_after_index_reset(people, dtype):
+    people["person_id"] = people["person_id"].astype(dtype)
+    expected = project(people, GROWTH)
+    shuffled = people.sample(frac=1, random_state=11).reset_index(drop=True)
+    result = project(shuffled, GROWTH)
+    pd.testing.assert_index_equal(result.index, pd.Index(shuffled["person_id"]))
+    pd.testing.assert_frame_equal(result.sort_index(), expected.sort_index())
 
 
 def test_asec_only(people):
     asec = people.loc[people[CHANNEL] == "asec"]
     pd.testing.assert_frame_equal(
-        project(asec, GROWTH), asec[BENEFITS] * [2, 1.125, 1.5, 1.25]
+        project(asec, GROWTH),
+        asec.set_index("person_id")[BENEFITS] * [2, 1.125, 1.5, 1.25],
     )
 
 
@@ -151,7 +170,7 @@ def test_multiplier_required_only_for_restoration(people):
         project(people, GROWTH)
     people.loc[["over", "zero_d"], "SS_VAL"] = 0
     result = project(people, GROWTH)
-    assert result.loc["over", DIS] == 1150 * GROWTH[DIS]
+    assert result.loc[people.at["over", "person_id"], DIS] == 1150 * GROWTH[DIS]
 
 
 @pytest.mark.parametrize(
@@ -174,13 +193,16 @@ def test_zero_weighted_total(people, stage):
         project(people, GROWTH)
 
 
-@pytest.mark.parametrize("person_id", [None, "d", np.inf])
+@pytest.mark.parametrize("person_id", [None, 1001, np.inf, True, 1.5, "42"])
 def test_invalid_ids(people, person_id):
+    # 1001 duplicates the ID of "d". Keep bool and string values uncoerced.
+    people["person_id"] = people["person_id"].astype(object)
+    people.at["r", "person_id"] = person_id
     with pytest.raises(ValueError):
-        project(people.rename(index={"r": person_id}), GROWTH)
+        project(people, GROWTH)
 
 
-@pytest.mark.parametrize("column", [CHANNEL, *NUMERIC])
+@pytest.mark.parametrize("column", ["person_id", CHANNEL, *NUMERIC])
 def test_missing_column(people, column):
     with pytest.raises(ValueError):
         project(people.drop(columns=column), GROWTH)

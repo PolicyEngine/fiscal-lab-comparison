@@ -1,5 +1,6 @@
 """PolicyEngine US reforms and single-run hook for the matched H.R. 1428 arms."""
 
+import gc
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
@@ -229,9 +230,17 @@ def _plain_values(year):
     parameters = _baseline_parameters()
     fpg = parameters.gov.hhs.fpg
     standard = parameters.gov.usda.snap.income.deductions.standard
+    # Arizona and Montana TANF use fixed years. Premium tax credits look back
+    # one year, and SNAP and state TANF switch guidelines in different months.
+    guideline_dates = (
+        "1992-01-01",
+        "2023-01-01",
+        *_month_starts(year - 1),
+        *_month_starts(year),
+    )
     guidelines = {
         (instant, kind, region): float(fpg.children[kind].children[region](instant))
-        for instant in (f"{year - 1}-10-01", f"{year}-01-01", f"{year}-10-01")
+        for instant in guideline_dates
         for kind in ("first_person", "additional_person")
         for region in FPG_REGIONS
     }
@@ -267,7 +276,9 @@ def _check_arm(system, arm, year):
         guidelines, deductions = _plain_values(year)
     finally:
         # Both the reform and the checks can populate this one-entry cache.
-        _baseline_parameters.cache_clear()
+        if _baseline_parameters.cache_info().currsize:
+            _baseline_parameters.cache_clear()
+            gc.collect()  # Parent links keep the tree alive until collection.
 
     fpg = system.parameters.gov.hhs.fpg
     for (instant, kind, region), plain in guidelines.items():
@@ -291,7 +302,10 @@ def _check_arm(system, arm, year):
             or any(variable.get_formula(instant) is not expected for instant in months)
         ):
             raise ValueError(f"{arm} {year} has the wrong formula for {name}")
-        if variable.is_neutralized:
+        abolition = system.parameters.gov.abolitions.children.get(name)
+        if variable.is_neutralized or (
+            abolition is not None and any(abolition(instant) for instant in months)
+        ):
             raise ValueError(f"{arm} {year} has a neutralized variable {name}")
 
     senior = arm in ("B", "R100", "R")

@@ -1,6 +1,7 @@
 """Checks on fabricated households using the pinned PolicyEngine formulas."""
 
 import gc
+import weakref
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -528,16 +529,17 @@ def test_managed_medicare_requires_stored_inputs(missing):
 
 @pytest.mark.parametrize("flag", [np.nan, 2, -1, 0.5])
 def test_managed_rejects_nonbinary_medicare_flag(flag):
-    dataset = synthetic_dataset([11])
+    ids = [11, 22]
+    dataset = synthetic_dataset(ids)
     for name in SOCIAL_SECURITY_BENEFITS:
         dataset.data.person[name] = 0
-    dataset.data.person["takes_up_medicare_if_eligible"] = flag
-    benefits = pd.DataFrame(1.0, index=[11], columns=SOCIAL_SECURITY_BENEFITS)
+    dataset.data.person["takes_up_medicare_if_eligible"] = [1, flag]
+    benefits = pd.DataFrame(1.0, index=ids, columns=SOCIAL_SECURITY_BENEFITS)
     with pytest.raises(
         ValueError, match="takes_up_medicare_if_eligible: expected 0 or 1"
     ):
         build_arm(
-            "P", [11], dataset=dataset, senior_inputs=SeniorInputs(YEAR, benefits, True)
+            "P", ids, dataset=dataset, senior_inputs=SeniorInputs(YEAR, benefits, True)
         )
     gc.collect()
 
@@ -673,16 +675,41 @@ def test_managed_check_arm_each_year(arm):
     gc.collect()
 
 
-@pytest.mark.parametrize("october", [2030, 2031])
-def test_managed_check_arm_october_guideline(october):
+@pytest.mark.parametrize(
+    "start, months, year",
+    [
+        ("1992-01", 12, 2031),
+        ("2023-01", 12, 2031),
+        ("2029-10", 3, 2030),
+        ("2030-01", 9, 2031),
+        ("2030-03", 1, 2031),
+        ("2030-07", 1, 2031),
+        ("2030-10", 3, 2031),
+        ("2031-03", 1, 2031),
+        ("2031-07", 1, 2031),
+        ("2031-10", 3, 2031),
+    ],
+)
+def test_managed_check_arm_guideline_dates(start, months, year):
     run = system.derive_reform_system(arm_reform("N"))
     line = run.parameters.gov.hhs.fpg.first_person.AK
-    instant = f"{october}-10-01"
-    line.update(period=f"month:{october}-10:3", value=line(instant) + 1)
-    with pytest.raises(ValueError, match=rf"N {instant} fpg\.first_person\.AK"):
-        matched._check_arm(run, "N", 2031)
+    instant = f"{start}-01"
+    line.update(period=f"month:{start}:{months}", value=line(instant) + 1)
+    with pytest.raises(ValueError, match=rf"N {instant} fpg\.first_person\.AK is "):
+        matched._check_arm(run, "N", year)
     del line, run
     gc.collect()
+
+
+def test_managed_check_arm_baseline_tree():
+    tree = weakref.ref(matched._baseline_parameters())
+    current = system.parameters.gov.hhs.fpg.first_person.HI
+    assert tree().gov.hhs.fpg.first_person.HI is not current
+    assert tree().gov.hhs.fpg.first_person.HI.values_list is not current.values_list
+
+    matched._plain_values.cache_clear()
+    matched._check_arm(system, "P", YEAR)
+    assert tree() is None
 
 
 @pytest.fixture
@@ -711,17 +738,18 @@ def test_managed_rejects_current_law_guideline_write(writable_current_law):
     assert matched._baseline_parameters.cache_info().currsize == 0
 
 
-def test_managed_rejects_march_deduction(writable_current_law):
+@pytest.mark.parametrize("month", ["2031-03", "2031-12"])
+def test_managed_rejects_one_month_deduction(writable_current_law, month):
     matched._plain_values.cache_clear()
     standard = writable_current_law.parameters.gov.usda.snap.income.deductions.standard
     line = standard.AK.children["3"]
-    original = line("2031-03")
+    original = line(month)
     try:
-        line.update(period="2031-03", value=original + 1)
-        with pytest.raises(ValueError, match=r"P 2031-03-01 .*standard\.AK\.3 "):
+        line.update(period=month, value=original + 1)
+        with pytest.raises(ValueError, match=rf"P {month}-01 .*standard\.AK\.3 "):
             matched._check_arm(system, "P", 2031)
     finally:
-        line.update(period="2031-03", value=original)
+        line.update(period=month, value=original)
     matched._check_arm(system, "P", 2031)
 
 
@@ -821,6 +849,15 @@ def test_managed_rejects_neutralized_variable(managed_r_system, monkeypatch, nam
     monkeypatch.setitem(managed_r_system.variables, name, variable)
     with pytest.raises(ValueError, match=f"neutralized variable {name}"):
         matched._check_arm(managed_r_system, "R", YEAR)
+
+
+def test_managed_rejects_abolished_variable():
+    run = system.derive_reform_system(arm_reform("R"))
+    run.parameters.gov.abolitions.msp_fpg.update(period=f"{YEAR}-04", value=True)
+    with pytest.raises(ValueError, match=f"R {YEAR} has a neutralized variable msp_fpg"):
+        matched._check_arm(run, "R", YEAR)
+    del run
+    gc.collect()
 
 
 @pytest.mark.parametrize("name", WRAPPED_RULES)
